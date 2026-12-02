@@ -852,6 +852,17 @@ input[type='range']::-moz-range-thumb {
   width: 9px;
   cursor: ew-resize;
 }
+.region-trim {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+}
+.region-trim:hover {
+  background: linear-gradient(270deg, transparent, rgba(255, 255, 255, 0.25));
+}
 .region-resize:hover {
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25));
 }
@@ -3661,7 +3672,9 @@ kbd {
 }
 .cm-menu {
   position: fixed;
-  min-width: 150px;
+  right: auto;
+  width: max-content;
+  min-width: 210px;
 }
 .cm-tab-count {
   margin-left: 4px;
@@ -6483,4 +6496,53 @@ div.ca-steps {
 }
 .menu-theme span {
   flex: 1;
+}
+
+/* Issue #11: an audio track's input, record-enable and record button in Smart Controls. */
+.audio-in {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.audio-in .midi-in select {
+  max-width: 180px;
+}
+.audio-in-btns {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.audio-in-btns .mini.arm.on {
+  background: var(--rec);
+  color: #fff;
+}
+.audio-in-btns .mini.on {
+  background: #f59e0b;
+  color: #111;
+}
+.audio-in-btns .rec-here {
+  color: var(--rec);
+}
+.audio-in-btns .rec-here.on {
+  background: var(--rec);
+  color: #fff;
+}
+
+.snap-btn.on {
+  color: var(--text);
+  background: var(--panel-3);
+}
+.cm-menu .cm-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line-2);
+}
+.cm-menu kbd {
+  float: right;
+  margin-left: 18px;
+  color: var(--dim);
+  font-size: 11px;
+  background: none;
 }

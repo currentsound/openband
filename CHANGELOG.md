@@ -13,6 +13,16 @@ Everything that was open on GitHub, in one release.
 - **Every track plays, however many** (#13): stretched audio clips play from a processed copy, and those copies were kept 16 at a time. A DAWproject with warped audio makes every clip a stretched one, so past about 16 tracks some went silent, and deleting tracks brought others back. What the song plays is now always kept; only copies no clip uses are let go, past 256 MB. Tested with 40 audio tracks of stretched clips: 40 play (16 before).
 - **Choose the sample rate** (#15): *⋯ → Audio & MIDI → Sample rate*: the device's own (as before), or 44.1, 48, 88.2 or 96 kHz, to match an audio interface that Cubase or another program holds at a given rate. The dialog says the rate the studio runs at. Imported audio is now decoded at the studio's rate (it was always 44.1 kHz, then converted again when played). A web page can't change the interface's own rate: the browser converts if the two differ. Tested in Chrome at 48 and 96 kHz.
 - **Light theme** (#12): *⋯ → Theme*: Dark (as before), Light (grey and silver, as GarageBand's) or System, which follows the computer and changes with it. Remembered in the browser. The transport display stays a dark LCD in both.
+- **Record onto an audio track, and edit audio** (#11):
+  - **Record** (or **R**) with an audio track selected, or audio tracks armed, records from the input onto that track; before, it always recorded MIDI, into a new instrument track. The microphone button does the same, instead of making a new track each time.
+  - An audio track's **Smart Controls** show its input: the device and which of its inputs, *Rec enable*, *Monitor*, and *Record on this track*.
+  - Recording again where a clip starts makes a **new take of that clip** (pick, compare and comp takes as before); anywhere else a new clip, on top of what it overlaps.
+  - **Trim the start** by dragging a clip's left edge (the content stays put; not before the file's start). **Split at the playhead** (⌘E; ⌘T in the desktop app, where the browser doesn't keep it), **copy, cut and paste** at the playhead (⌘C, ⌘X, ⌘V), duplicate, delete, *Bring to front* and *Send to back*, all in the right-click menu too.
+  - **Overlapping clips**: on a track, the clip on top is heard and the one under it is silent where they overlap, live and in exports.
+  - **Snap** on/off next to the zoom: off, clips move and trim freely (1/64 beat).
+  - For AIs: `update_region` gains `trim_start_bar` and `order` (front/back); `record_audio` records onto the selected audio track by default. Splitting a stretched clip now continues from the right point of its file.
+  - Not done: no separate input device per track (one device for all, an input channel each), no visible take lanes on the timeline (takes are in the region's Takes dialog, as before).
+  - Tests: the overlap, trim, split and reorder logic; e2e through Chrome's fake microphone: two recordings on a selected audio track make one clip with 2 takes and no new track; a silent clip on top silences the clip under it in the export (−57 dB, reverb tail only; −15 dB once sent to the back); trim, split, copy and paste land where expected.
 
 ## v0.7.23 "Vertical clips (C3.a, C3.c)"
 

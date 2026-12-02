@@ -57,6 +57,7 @@ import { projectAt, restoreAt, timeline } from './journal';
 import { exportDawproject, importDawproject } from './interop/dawproject';
 import { addLoop, findLoops } from './loopsLive';
 import { detectTempo, stretchFactor } from './audio/stretch';
+import { reorderRegion, trimRegionStart } from './audio/clipEdit';
 import { DRUM_STYLES, generateDrums, spansFor, type DrumStyle, type DrummerOptions } from './generate/drummer';
 
 /** A key in KEYS' spelling, from any common way of writing it; an error the AI can act on otherwise. */
@@ -600,7 +601,7 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { region_id: region.id, start_bar: beatToBar(region.start), length_bars: region.length / BEATS_PER_BAR, note_count: parsed.length };
   },
 
-  update_region: ({ region_id, start_bar, length_bars, name, track_id, gain, offset_seconds, stretch_mode, ratio, original_bpm, pitch }) => {
+  update_region: ({ region_id, start_bar, length_bars, name, track_id, gain, offset_seconds, stretch_mode, ratio, original_bpm, pitch, trim_start_bar, order }) => {
     const r = requireRegion(st().project, region_id);
     let target: Track | undefined;
     if (track_id) {
@@ -634,6 +635,9 @@ export const commands: Record<string, (args: P) => unknown> = {
         if (v) x.audio.pitch = v;
         else delete x.audio.pitch;
       }
+      // Issue #11: trim the start, and the place in the stack (the top audio clip is the one heard).
+      if (trim_start_bar !== undefined) trimRegionStart(x, barToBeat(Number(trim_start_bar)), d.bpm);
+      if (order === 'front' || order === 'back') d.regions = reorderRegion(d.regions, x.id, order);
     });
     const a = getRegion(st().project, r.id)!.audio;
     return { region_id: r.id, ...(a?.stretch ? { stretch: a.stretch, factor: +stretchFactor(a, st().project.bpm).toFixed(4) } : {}), ...(a?.pitch ? { pitch: a.pitch } : {}) };

@@ -23,6 +23,7 @@ import { saveProject } from '../importers';
 import { useLint } from '../lintLive';
 import { LANGS, setLang, useLang, useT } from '../i18n';
 import { MicButton } from './Mic';
+import { recordFromMic, stopMicRecording, useMic, useRecSetup } from '../recording';
 import { useEnsemble } from '../ensemble/engines';
 
 export async function togglePlay() {
@@ -37,12 +38,26 @@ export async function togglePlay() {
   }
 }
 
+/**
+ * Record: MIDI on an instrument or drum track; audio from the input when the selected track is an audio
+ * track or audio tracks are armed (issue #11). Pressed again, it stops.
+ */
 export async function toggleRecord() {
-  if (useStore.getState().isRecording) {
-    stopRecording();
-  } else {
-    await startRecording();
+  const s = useStore.getState();
+  if (s.isRecording) return stopRecording();
+  const mic = useMic.getState().state;
+  if (mic !== 'idle') return void (mic === 'recording' || mic === 'countin' ? stopMicRecording() : undefined);
+  const selected = s.project.tracks.find((t) => t.id === s.selectedTrackId);
+  const armed = Object.keys(useRecSetup.getState().armed).some((id) => s.project.tracks.some((t) => t.id === id && t.kind === 'audio'));
+  if (selected?.kind === 'audio' || armed) {
+    try {
+      await recordFromMic({ mode: 'audio', trackId: selected?.kind === 'audio' ? selected.id : undefined });
+    } catch (e) {
+      s.notify((e as Error).message);
+    }
+    return;
   }
+  await startRecording();
 }
 
 export function rewind() {
@@ -288,6 +303,7 @@ export function Toolbar() {
   const s = useStore();
   const collabOn = useConfig((c) => c.features.collab);
   const p = s.project;
+  const micBusy = useMic((m) => m.state === 'recording' || m.state === 'countin');
   const t = useT();
   const toggleBottom = (b: typeof s.bottom) => s.set({ bottom: s.bottom === b ? null : b });
 
@@ -329,7 +345,7 @@ export function Toolbar() {
           <button className={`t-btn t-play ${s.isPlaying ? 'on' : ''}`} onClick={togglePlay} title={t('tb.play')}>
             {s.isPlaying ? <I.Pause /> : <I.Play />}
           </button>
-          <button className={`t-btn t-rec ${s.isRecording ? 'on' : ''}`} onClick={toggleRecord} title={t('tb.record')}>
+          <button className={`t-btn t-rec ${s.isRecording || micBusy ? 'on' : ''}`} onClick={toggleRecord} title={t('tb.record')}>
             <I.Record />
           </button>
           <MicButton />

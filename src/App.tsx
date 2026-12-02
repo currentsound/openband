@@ -8,6 +8,7 @@ import { Arrangement } from './components/Arrangement';
 import { Editor } from './components/Editor';
 import { SmartControls } from './components/SmartControls';
 import { Mixer } from './components/Mixer';
+import { copyRegion, cutRegion, hasClipboard, pasteRegion, splitAtPlayhead } from './ui/regionEdit';
 import { DOCK_DEFAULT, setDockHeight, useDockSize } from './ui/dockSize';
 import { Library } from './components/Library';
 import { AIPanel } from './components/AIPanel';
@@ -77,6 +78,20 @@ function useShortcuts() {
         } else if (key === 'd' && s.selectedRegionId) {
           e.preventDefault();
           commands.duplicate_region({ region_id: s.selectedRegionId });
+        } else if (key === 'c' && s.selectedRegionId && !(s.bottom === 'editor' && s.selectedNoteIds.length) && !window.getSelection()?.toString()) {
+          // Issue #11: regions on the clipboard (notes selected in the editor keep the editor's own keys).
+          e.preventDefault();
+          copyRegion();
+        } else if (key === 'x' && s.selectedRegionId && !(s.bottom === 'editor' && s.selectedNoteIds.length)) {
+          e.preventDefault();
+          cutRegion();
+        } else if (key === 'v' && hasClipboard()) {
+          e.preventDefault();
+          pasteRegion();
+        } else if (key === 'e' || key === 't') {
+          // ⌘E (⌘T is the browser's new tab; it works in the desktop app).
+          e.preventDefault();
+          splitAtPlayhead();
         } else if (key === 'a' && s.bottom === 'editor') {
           const r = getRegion(s.project, s.selectedRegionId);
           if (r) {

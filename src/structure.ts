@@ -1,5 +1,6 @@
 // Song structure: sections and the edits that keep content and sections together (split, move,
 // duplicate, delete a span). Pure: functions take and mutate a Project draft, no store/audio.
+import { stretchFactor } from './audio/stretch';
 import { allPoints } from './automation';
 import type { Project, Region, Section, SectionKind } from './types';
 import { BEATS_PER_BAR, uid } from './music';
@@ -48,7 +49,8 @@ export function splitRegionAt(p: Project, regionId: string, beat: number): strin
   };
   delete right.takes;
   delete right.activeTakeId;
-  if (r.audio && right.audio) right.audio.offset = r.audio.offset + (cut * 60) / p.bpm;
+  // The offset is in the file's own seconds: a stretched clip goes through its file at its own speed.
+  if (r.audio && right.audio) right.audio.offset = +(r.audio.offset + (cut * 60) / p.bpm / stretchFactor(r.audio, p.bpm)).toFixed(6);
   r.notes = r.notes.filter((n) => n.start < cut - EPS).map((n) => (n.start + n.duration > cut ? { ...n, duration: cut - n.start } : n));
   r.length = cut;
   p.regions.push(right);

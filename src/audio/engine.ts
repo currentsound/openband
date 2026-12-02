@@ -13,6 +13,7 @@ import { getBuffer } from './samples';
 import { FxChain } from './fx';
 import { MasterChainNode, loadMasterWorklets } from './master';
 import { attachMeter, detachMeter } from './meters';
+import { audibleSpans } from './clipEdit';
 import { clipBuffer, ensureClipBuffer, needsProcessing, onProcessed, pinProcessed, processingOf } from './processed';
 
 interface TrackNode {
@@ -510,10 +511,11 @@ class AudioEngine {
       player.sync().start(0);
       this.players.push(player);
     }
+    const audible = audibleSpans(p.regions);
     for (const region of p.regions) {
       if (this.frozen.has(region.trackId)) continue;
       if (region.audio) {
-        this.addAudioClip(region, p.bpm);
+        this.addAudioClip(region, p.bpm, audible.get(region.id) ?? []);
         continue;
       }
       const events: NoteEvent[] = region.notes
@@ -536,7 +538,7 @@ class AudioEngine {
   }
 
   /** Audio clips are transport-synced players, so they also start correctly mid-region. */
-  private addAudioClip(region: Project['regions'][number], bpm: number) {
+  private addAudioClip(region: Project['regions'][number], bpm: number, spans: { from: number; to: number }[]) {
     const clip = region.audio!;
     const node = this.nodes.get(region.trackId);
     if (!node) return;
@@ -547,14 +549,19 @@ class AudioEngine {
       if (needsProcessing(clip, bpm)) void ensureClipBuffer(clip, bpm);
       return;
     }
-    const offset = clip.offset * processingOf(clip, bpm).factor;
-    const duration = Math.min((region.length * 60) / bpm, buffer.duration - offset);
-    if (duration <= 0) return;
-    const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 });
-    player.volume.value = clip.gain > 0 ? 20 * Math.log10(clip.gain) : -Infinity;
-    player.connect(node.instrument.output);
-    player.sync().start(`${Math.round(region.start * transport().PPQ)}i`, offset, duration);
-    this.players.push(player);
+    const spb = 60 / bpm;
+    const base = clip.offset * processingOf(clip, bpm).factor;
+    // One player per stretch that isn't covered by a clip on top of it (issue #11).
+    for (const span of spans) {
+      const offset = base + (span.from - region.start) * spb;
+      const duration = Math.min((span.to - span.from) * spb, buffer.duration - offset);
+      if (duration <= 0) continue;
+      const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 });
+      player.volume.value = clip.gain > 0 ? 20 * Math.log10(clip.gain) : -Infinity;
+      player.connect(node.instrument.output);
+      player.sync().start(`${Math.round(span.from * transport().PPQ)}i`, offset, duration);
+      this.players.push(player);
+    }
   }
 
   /** Mono sum and dim: what you hear only — exports render their own graph without them. */

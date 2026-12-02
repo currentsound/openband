@@ -2054,6 +2054,95 @@ tests.sampleRate = async () => {
   }
 };
 
+// Issue #11: record onto the selected audio track (again at the same place = a take of the same clip), and
+// edit clips: trim the start, split, copy and paste, the top clip silences the one under it.
+tests.audioTrack = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch(3, ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']);
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const rec = await p.evaluate(async () => {
+      const { commands, useStore, edit, engine } = window.openband;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      await commands.new_project({ name: 'Takes', bpm: 240, key: 'C' });
+      await commands.transport({ action: 'stop' });
+      const track = (await commands.add_track({ kind: 'audio', name: 'Vox' })).track_id;
+      const take = async () => {
+        engine.position = 0;
+        useStore.getState().set({ selectedTrackId: track });
+        const done = edit.toggleRecord();
+        for (let i = 0; i < 100 && edit.useMic.getState().state !== 'recording'; i++) await wait(50);
+        await wait(1500);
+        await edit.toggleRecord();
+        await done;
+        for (let i = 0; i < 100 && edit.useMic.getState().state !== 'idle'; i++) await wait(50);
+      };
+      await take();
+      await take();
+      const p = useStore.getState().project;
+      return { tracks: p.tracks.length, regions: p.regions.map((r) => ({ track: r.trackId === track, takes: r.takes?.length ?? 0 })), error: edit.useMic.getState().error };
+    });
+    check(rec.tracks === 1 && rec.regions.length === 1 && rec.regions[0].track && rec.regions[0].takes === 2, `Record with an audio track selected records onto it, and again at the same place makes a second take of the same clip (tracks ${rec.tracks}, regions ${JSON.stringify(rec.regions)}${rec.error ? `, ${rec.error}` : ''})`);
+
+    const ed = await p.evaluate(async () => {
+      const { commands, useStore, samples, edit, engine, renderBuffer } = window.openband;
+      await commands.new_project({ name: 'Edit', bpm: 120, key: 'C' });
+      await commands.transport({ action: 'stop' });
+      const wav = (amp, seconds) => {
+        const sr = 44100, n = Math.round(seconds * sr);
+        const dv = new DataView(new ArrayBuffer(44 + n * 2));
+        const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+        w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, amp * Math.sin((2 * Math.PI * 330 * i) / sr), true);
+        return dv.buffer;
+      };
+      const loud = await samples.importSample(wav(12000, 8), 'loud.wav');
+      const quiet = await samples.importSample(wav(0, 2), 'silence.wav');
+      const track = (await commands.add_track({ kind: 'audio', name: 'Gtr' })).track_id;
+      const a = (await commands.add_audio_region({ sample_id: loud.id, track_id: track, start_bar: 1, length_bars: 4 })).region_id;
+      const top = (await commands.add_audio_region({ sample_id: quiet.id, track_id: track, start_bar: 2, length_bars: 1 })).region_id;
+      const rms = (buf, fromBeat, toBeat) => {
+        const d = buf.getChannelData(0), sr = buf.sampleRate, f = Math.round(fromBeat * 0.5 * sr), t = Math.round(toBeat * 0.5 * sr);
+        let s = 0;
+        for (let i = f; i < t; i++) s += d[i] * d[i];
+        return 20 * Math.log10(Math.sqrt(s / (t - f)) + 1e-9);
+      };
+      const proj = () => structuredClone(useStore.getState().project);
+      const on = await renderBuffer(proj(), { fromBeat: 0, toBeat: 16, tailSeconds: 0 });
+      const covered = { under: rms(on, 4.5, 7.5), around: rms(on, 0.5, 3.5) };
+      commands.update_region({ region_id: top, order: 'back' });
+      const back = rms(await renderBuffer(proj(), { fromBeat: 0, toBeat: 16, tailSeconds: 0 }), 4.5, 7.5);
+      commands.delete_region({ region_id: top });
+      // Trim the start to bar 2: the clip starts 2 s into its file and still ends at bar 5.
+      commands.update_region({ region_id: a, trim_start_bar: 2 });
+      const trimmed = useStore.getState().project.regions.find((r) => r.id === a);
+      // Split at the playhead, copy the right part, paste it at bar 7.
+      useStore.getState().selectRegion(trimmed);
+      engine.position = 8;
+      edit.splitAtPlayhead();
+      const parts = useStore.getState().project.regions.filter((r) => r.trackId === track).map((r) => ({ start: r.start, length: r.length, offset: r.audio.offset }));
+      const right = useStore.getState().project.regions.find((r) => r.trackId === track && r.start === 8);
+      useStore.getState().selectRegion(right);
+      edit.copyRegion();
+      engine.position = 24;
+      edit.pasteRegion();
+      const pasted = useStore.getState().project.regions.filter((r) => r.trackId === track).map((r) => ({ start: r.start, offset: r.audio.offset }));
+      return { covered, back, trimmed: { start: trimmed.start, length: trimmed.length, offset: trimmed.audio.offset }, parts, pasted };
+    });
+    check(ed.covered.under < ed.covered.around - 30 && ed.covered.around > -20 && ed.back > -20, `the clip on top is heard where clips overlap: ${ed.covered.under.toFixed(0)} dB under a silent clip on top (reverb tail only), ${ed.back.toFixed(0)} dB once that clip is sent to the back (${ed.covered.around.toFixed(0)} dB around it)`);
+    check(ed.trimmed.start === 4 && ed.trimmed.length === 12 && Math.abs(ed.trimmed.offset - 2) < 1e-6, `trim the start: bar 2, still ending at bar 5, 2 s into the file (${JSON.stringify(ed.trimmed)})`);
+    check(ed.parts.length === 2 && ed.parts.some((x) => x.start === 8 && Math.abs(x.offset - 4) < 1e-6), `split at the playhead: the second part goes on from the same point of the file (${JSON.stringify(ed.parts)})`);
+    check(ed.pasted.length === 3 && ed.pasted.some((x) => x.start === 24 && Math.abs(x.offset - 4) < 1e-6), `copy and paste at the playhead (${JSON.stringify(ed.pasted)})`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #2: a cover of a song — its audio restyled by an engine (the OMEP mock here), as a take of it.
 tests.cover = async () => {
   const os = await import('node:os');

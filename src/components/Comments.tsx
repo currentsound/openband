@@ -3,7 +3,8 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import type { Annotation, AnnotationTarget, Project } from '../types';
 import { useStore } from '../store';
-import { runCommand } from '../commands';
+import { commands, runCommand } from '../commands';
+import { bringTo, copyRegion, cutRegion, hasClipboard, pasteRegion, splitAtPlayhead } from '../ui/regionEdit';
 import { BEATS_PER_BAR } from '../music';
 import { askExplain, setTeachMode, useTeachMode } from '../events';
 import { threads, threadKey, type Thread } from '../annotations';
@@ -110,6 +111,48 @@ export function CommentPin({ list, target, className = '' }: { list: Annotation[
 }
 
 /** Right-click menu on regions: Explain / Comments. */
+const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+
+/** Edit actions on a region (issue #11): split, clipboard, duplicate, delete, front/back, takes. */
+function RegionActions({ id }: { id: string }) {
+  const t = useT();
+  const close = () => useComments.setState({ menu: null });
+  const act = (fn: () => unknown) => () => {
+    close();
+    try {
+      fn();
+    } catch (e) {
+      useStore.getState().notify((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <button onClick={act(splitAtPlayhead)}>
+        {t('re.split')} <kbd>{mod}E</kbd>
+      </button>
+      <button onClick={act(() => cutRegion(id))}>
+        {t('re.cut')} <kbd>{mod}X</kbd>
+      </button>
+      <button onClick={act(() => copyRegion(id))}>
+        {t('re.copy')} <kbd>{mod}C</kbd>
+      </button>
+      <button disabled={!hasClipboard()} onClick={act(() => pasteRegion())}>
+        {t('re.paste')} <kbd>{mod}V</kbd>
+      </button>
+      <button onClick={act(() => commands.duplicate_region({ region_id: id }))}>
+        {t('re.duplicate')} <kbd>{mod}D</kbd>
+      </button>
+      <button onClick={act(() => commands.delete_region({ region_id: id }))}>
+        {t('re.delete')} <kbd>⌫</kbd>
+      </button>
+      <div className="cm-sep" />
+      <button onClick={act(() => bringTo('front', id))}>{t('re.front')}</button>
+      <button onClick={act(() => bringTo('back', id))}>{t('re.back')}</button>
+      <div className="cm-sep" />
+    </>
+  );
+}
+
 export function ExplainMenu() {
   const menu = useComments((s) => s.menu);
   const t = useT();
@@ -117,7 +160,8 @@ export function ExplainMenu() {
   return (
     <>
       <div className="menu-scrim" onPointerDown={() => useComments.setState({ menu: null })} onContextMenu={(e) => (e.preventDefault(), useComments.setState({ menu: null }))} />
-      <div className="menu cm-menu" style={{ left: menu.x, top: menu.y }}>
+      <div className="menu cm-menu" style={{ left: menu.x, top: Math.min(menu.y, window.innerHeight - 420) }}>
+        {menu.target.type === 'region' && menu.target.id && <RegionActions id={menu.target.id} />}
         <button onClick={() => explain(menu.target)}>{t('cm.explain')}</button>
         <button onClick={() => openComments(menu.target)}>{t('cm.comment')}</button>
       </div>

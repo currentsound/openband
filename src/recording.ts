@@ -160,7 +160,10 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   const setup = useRecSetup.getState();
   const useSetup = o.mode === 'audio' && o.useSetup !== false;
   const armedTargets = useSetup ? Object.entries(setup.armed).filter(([id]) => getTrack(p, id)?.kind === 'audio') : [];
-  const targets = armedTargets.length ? armedTargets.map(([trackId, channel]) => ({ trackId, channel })) : [{ trackId: o.trackId, channel: 0 }];
+  // Issue #11: without a track named or armed, an audio take goes on the selected audio track.
+  const selected = getTrack(p, st.selectedTrackId);
+  const fallback = o.trackId ?? (o.mode === 'audio' && selected?.kind === 'audio' ? selected.id : undefined);
+  const targets = armedTargets.length ? armedTargets.map(([trackId, channel]) => ({ trackId, channel })) : [{ trackId: fallback, channel: 0 }];
   const channels = Math.max(...targets.map((t) => t.channel)) + 1;
   const startBeat = Math.max(0, o.startBeat ?? Math.floor(engine.position / BEATS_PER_BAR) * BEATS_PER_BAR);
   const punch = useSetup && setup.punch.enabled ? setup.punch : null;
@@ -296,6 +299,15 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
           }
         }
         const info = await importSample(encodeMonoWav(pcm, ctx.sampleRate), name);
+        // Issue #11: again where a clip of this track starts → a new take of that clip (takes are lanes of
+        // one clip: pick, compare or comp them); anywhere else a new clip, on top of what it overlaps.
+        const host = track?.kind === 'audio' ? takeHost(track.id, plan.regionStart, p.bpm) : undefined;
+        if (host) {
+          const r = addTakeTo(host.id, info, p.bpm);
+          recorded.push({ track_id: host.trackId, region_id: host.id, take_id: r.take_id, kind: 'region' });
+          first ??= { region: getRegion(useStore.getState().project, host.id)!, seconds: info.duration };
+          continue;
+        }
         const region = addAudioRegion(info, { trackId: track?.kind === 'audio' ? track.id : undefined, startBeat: plan.regionStart });
         useStore.getState().commit((d) => bindPendingFlubs(d, d.regions.find((r) => r.id === region.id)));
         recorded.push({ track_id: region.trackId, region_id: region.id, kind: 'region' });
@@ -363,6 +375,27 @@ async function punchInto(trackId: string, pcm: Float32Array, punch: Punch, sr: n
     x.audio = { ...take.audio };
   });
   return { region_id: host.id, take_id: take.id, kind: 'punch' };
+}
+
+/** The clip of a track that starts at `beat` (not stretched): a take recorded there becomes one of its takes. */
+function takeHost(trackId: string, beat: number, bpm: number): Region | undefined {
+  return [...useStore.getState().project.regions].reverse().find((r) => r.trackId === trackId && r.audio && !needsProcessing(r.audio, bpm) && Math.abs(r.start - beat) < 1e-3);
+}
+
+/** A recorded sample as the new, active take of a clip; the clip grows to hold it if it is longer. */
+function addTakeTo(regionId: string, info: { id: string; duration: number }, bpm: number): { take_id: string } {
+  const host = getRegion(useStore.getState().project, regionId)!;
+  const { takes } = withTakes(host, Date.now(), () => uid('take'));
+  const take = { id: uid('take'), name: nextTakeName(takes), notes: [], audio: { sampleId: info.id, offset: 0, gain: host.audio!.gain }, createdAt: Date.now(), author: 'user' as const };
+  useStore.getState().commit((d) => {
+    const x = d.regions.find((r) => r.id === regionId)!;
+    x.takes = [...takes, take];
+    x.activeTakeId = take.id;
+    x.audio = { ...take.audio };
+    x.length = Math.max(x.length, +((info.duration * bpm) / 60).toFixed(4));
+    bindPendingFlubs(d, x, () => take);
+  });
+  return { take_id: take.id };
 }
 
 /** Loop recording: one region over the cycle, one take per pass, the last one active. */

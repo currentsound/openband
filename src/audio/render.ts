@@ -5,6 +5,7 @@ import type { AutoPoint, Project, TrackFx } from '../types';
 import { faderToDb, sendToDb } from '../music';
 import { projectEnd, projectSampleIds } from '../store';
 import { ensureSamples } from './samples';
+import { audibleSpans } from './clipEdit';
 import { clipBuffer, ensureClipBuffer, needsProcessing, processingOf } from './processed';
 import { createInstrument, makeImpulse, seeded } from './instruments';
 import { FxChain, normalizeFx } from './fx';
@@ -168,6 +169,7 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
     const reverbHeard = linked ? new Tone.Convolver(makeImpulse(2.8, 3.2)).connect(heard) : null;
     const delayHeard = linked ? new Tone.FeedbackDelay({ delayTime: '8n.', feedback: 0.34, wet: 1 }).connect(heard) : null;
 
+    const audibleOf = audibleSpans(p.regions);
     for (const track of p.tracks) {
       const audible = included(track.id, track.mute, track.solo);
       if (!audible && !keySources.has(track.id)) continue;
@@ -232,14 +234,18 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
           const clip = region.audio;
           const buffer = clipBuffer(clip, p.bpm);
           if (!buffer) continue;
-          // A clip already playing at fromBeat starts from the right point inside the (processed) sample.
-          const skip = Math.max(0, fromBeat - region.start);
-          const offset = clip.offset * processingOf(clip, p.bpm).factor + secs(skip);
-          const dur = Math.min(secs(region.length - skip), buffer.duration - offset);
-          if (dur <= 0) continue;
-          const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 }).connect(inst.output);
-          player.volume.value = clip.gain > 0 ? 20 * Math.log10(clip.gain) : -Infinity;
-          transport.schedule((time) => player.start(time, offset, dur), ticks(region.start + skip));
+          // Only where no clip on top covers it (issue #11); a clip already playing at fromBeat starts from
+          // the right point inside the (processed) sample.
+          for (const span of audibleOf.get(region.id) ?? []) {
+            const from = Math.max(span.from, fromBeat);
+            if (from >= Math.min(span.to, toBeat)) continue;
+            const offset = clip.offset * processingOf(clip, p.bpm).factor + secs(from - region.start);
+            const dur = Math.min(secs(span.to - from), buffer.duration - offset);
+            if (dur <= 0) continue;
+            const player = new Tone.Player({ url: new Tone.ToneAudioBuffer(buffer), fadeIn: 0.004, fadeOut: 0.01 }).connect(inst.output);
+            player.volume.value = clip.gain > 0 ? 20 * Math.log10(clip.gain) : -Infinity;
+            transport.schedule((time) => player.start(time, offset, dur), ticks(from));
+          }
           continue;
         }
         for (const n of region.notes) {

@@ -2,6 +2,8 @@ import { RegionFlags, RulerFlags } from './Flubs';
 import { ContributionBadge } from './Ensemble';
 import { useEnsemble } from '../ensemble/engines';
 import { armTrack, useRecSetup } from '../recording';
+import { snapFor, toggleSnap, useSnap } from '../ui/regionEdit';
+import { trimRegionStart } from '../audio/clipEdit';
 import { hasAutomation, targetKey } from '../automation';
 import { stretchFactor } from '../audio/stretch';
 import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
@@ -35,7 +37,6 @@ const STRUCT_H = 24;
 const RULER_H = 38 + STRUCT_H;
 const LOOP_STRIP = 14;
 
-const snapFor = (zoom: number) => (zoom >= 22 ? 1 : BEATS_PER_BAR);
 
 export function Arrangement() {
   const project = useStore((s) => s.project);
@@ -95,11 +96,23 @@ export function Arrangement() {
         </div>
       </div>
       <div className="zoom-ctl">
+        <SnapButton />
         <span>−</span>
         <input type="range" min={8} max={160} value={zoom} onChange={(e) => set({ zoom: Number(e.target.value) })} />
         <span>+</span>
       </div>
     </section>
+  );
+}
+
+/** Snap to grid on/off (issue #11): off, regions move and trim freely. */
+function SnapButton() {
+  const on = useSnap((x) => x.on);
+  const t = useT();
+  return (
+    <button className={`mini snap-btn ${on ? 'on' : ''}`} onClick={toggleSnap} title={t('arr.snapHint')}>
+      {on ? t('arr.snapOn') : t('arr.snapOff')}
+    </button>
   );
 }
 
@@ -401,13 +414,13 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
   const annotations = useStore((s) => s.project.annotations);
   const notes = (annotations ?? []).filter((a) => !a.resolved && (a.target.type === 'region' || a.target.type === 'notes') && a.target.id === region.id);
 
-  const startDrag = (e: React.PointerEvent, mode: 'move' | 'resize') => {
+  const startDrag = (e: React.PointerEvent, mode: 'move' | 'resize' | 'trim') => {
     e.stopPropagation();
     const s = useStore.getState();
     s.selectRegion(region);
     const x0 = e.clientX;
     const y0 = e.clientY;
-    const snap = e.altKey && mode === 'resize' ? 0.25 : snapFor(zoom);
+    const snap = e.altKey && mode !== 'move' ? 0.25 : snapFor(zoom);
     const tracks = s.project.tracks;
     let started = false;
 
@@ -434,6 +447,10 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
             const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-track-id]')?.dataset.trackId;
             const target = tracks.find((x) => x.id === over);
             if (target && target.kind === track.kind) r.trackId = target.id;
+          } else if (mode === 'trim') {
+            // Issue #11: the left edge trims the start; the content stays where it is on the timeline.
+            Object.assign(r, structuredClone({ start: region.start, length: region.length, notes: region.notes, audio: region.audio }));
+            trimRegionStart(r, Math.round((region.start + dx) / snap) * snap, useStore.getState().project.bpm, snap);
           } else {
             r.length = Math.max(snap, Math.round((region.length + dx) / snap) * snap);
           }
@@ -472,6 +489,7 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
       </div>
       {region.audio ? <AudioPreview region={region} /> : <RegionPreview region={region} drums={track.kind === 'drums'} />}
       <RegionFlags region={region} zoom={zoom} />
+      <div className="region-trim" onPointerDown={(e) => startDrag(e, 'trim')} />
       <div className="region-resize" onPointerDown={(e) => startDrag(e, 'resize')} />
     </div>
   );

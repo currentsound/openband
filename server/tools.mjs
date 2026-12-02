@@ -184,7 +184,7 @@ tool('add_region', 'Create a region (MIDI clip) on a track, optionally with note
   notes: z.array(NoteSchema).optional(),
 });
 
-tool('update_region', 'Move, resize, rename a region or move it to another track of the same kind. For audio regions also gain (0..2, 1 = unchanged), offset_seconds (where playback starts inside the sample), time-stretch — stretch_mode "follow_tempo" (the clip follows the song tempo from original_bpm; detect_tempo finds it), "fixed" with ratio (played length / original, 0.25–4) or "off" — and pitch in semitones (decimals = cents), both without changing the other.', {
+tool('update_region', 'Move, resize, rename a region or move it to another track of the same kind. For audio regions also gain (0..2, 1 = unchanged), offset_seconds (where playback starts inside the sample), time-stretch — stretch_mode "follow_tempo" (the clip follows the song tempo from original_bpm; detect_tempo finds it), "fixed" with ratio (played length / original, 0.25–4) or "off" — and pitch in semitones (decimals = cents), both without changing the other. trim_start_bar moves the start and keeps the end, the content staying where it is on the timeline (a clip starts further into its file, or earlier, not before the file\'s start). order "front" puts it on top of the others: where audio clips of a track overlap, only the top one is heard; "back" puts it under them.', {
   region_id: z.string(),
   start_bar: z.number().min(1).optional(),
   length_bars: z.number().positive().optional(),
@@ -196,6 +196,8 @@ tool('update_region', 'Move, resize, rename a region or move it to another track
   ratio: z.number().min(0.25).max(4).optional(),
   original_bpm: z.number().min(40).max(240).optional(),
   pitch: z.number().min(-24).max(24).optional(),
+  trim_start_bar: z.number().min(1).optional(),
+  order: z.enum(['front', 'back']).optional(),
 });
 
 tool('detect_tempo', 'Estimate the tempo of an audio sample (a loop): from its file name ("loop_92bpm.wav") or its onsets. Stored on the clips of that sample as their original tempo; apply=true also makes them follow the song tempo.', {
@@ -361,7 +363,7 @@ tool('move_section', 'Move a section WITH its content (regions split at the boun
 tool('duplicate_section', 'Copy a section with its content, by default right after itself ("one more chorus"), or at to_bar. With ripple (default) what follows moves later.', {
   section_id: z.string(), to_bar: z.number().min(1).optional(), ripple: z.boolean().optional(),
 });
-tool('split_region', 'Split a region in two at a bar (or beat): notes crossing the cut are shortened, later notes go to the new region.', {
+tool('split_region', 'Split a region in two at a bar (or beat): notes crossing the cut are shortened, later notes go to the new region; an audio clip is cut there, the second part going on from the same point of the file.', {
   region_id: z.string(), at_bar: z.number().min(1).optional(), at_beat: z.number().min(0).optional(),
 });
 tool('auto_sections', 'Propose sections (intro, verse, chorus…) from repetitions in the music and silences. Changes nothing: add the ones you like with add_section.', {}, readOnly);
@@ -820,7 +822,7 @@ tool('apply_patch', 'Put a patch (from sound_from_words, or match_sound) on an i
 });
 tool('record_audio', 'Record from the user\'s microphone or audio interface, with a one-bar count-in, starting at start_bar. The user is always asked to confirm in the studio first (returns {recorded:false} if they decline). mode "audio" makes an audio region; mode "hum" also turns the hummed/sung melody into MIDI notes on a new instrument track (the audio is kept, muted). Without bars, recording runs until the user presses stop. With the setup (use_setup, default true for audio): armed tracks (arm_track) record together, each from its input; a punch range (set_punch) records only between in and out after a pre-roll, as a new take of the clip there; with the cycle on, every pass becomes a take.', {
   mode: z.enum(['audio', 'hum']).optional(),
-  track_id: z.string().optional().describe('Audio track to record onto (default: a new one; ignored when tracks are armed)'),
+  track_id: z.string().optional().describe('Audio track to record onto (default: the selected audio track, else a new one; ignored when tracks are armed). A take that starts where a clip of that track starts becomes a new take of it; elsewhere a new clip, on top.'),
   start_bar: z.number().int().min(1).optional(),
   bars: z.number().int().min(1).max(64).optional(),
   use_setup: z.boolean().optional(),

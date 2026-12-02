@@ -1,6 +1,6 @@
 import { useDevices } from '../firstRun';
 import { runCommand } from '../commands';
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import type { Track } from '../types';
 import { getTrack, useStore } from '../store';
 import { PRESETS, customInstruments, findInstrument } from '../audio/instruments';
@@ -14,6 +14,8 @@ import { categoryLabel, presetDescription, useT } from '../i18n';
 import { setLowLatency, useLowLatency } from '../lowLatency';
 import { desktopNative, useNativeStatus } from '../audio/native';
 import { engine } from '../audio/engine';
+import { armTrack, listInputs, useMic, useRecSetup } from '../recording';
+import { toggleRecord } from './Toolbar';
 
 /** Low-latency monitoring (G8.7): on for the selected track's native instrument, with what it measures. */
 function LowLatency({ trackId }: { trackId: string }) {
@@ -99,6 +101,7 @@ function TrackControls({ track }: { track: Track }) {
           )}
           <div className="smart-desc">{audio ? t('audio.trackDesc') : preset && (preset.custom ? preset.description : presetDescription(preset))}</div>
           {!audio && <MidiInRow track={track} />}
+          {audio && <AudioInRow track={track} />}
         </div>
       </div>
       <div className="smart-knobs">
@@ -134,6 +137,57 @@ function TrackControls({ track }: { track: Track }) {
 }
 
 /** Which live MIDI this track plays (issue #9): the selected track's, or one channel (of one device). */
+/**
+ * An audio track's input (issue #11): the device, which of its inputs, record-enable and a record button,
+ * as on a channel strip. Recording goes onto this track: again where a clip starts, it becomes a new take.
+ */
+function AudioInRow({ track }: { track: Track }) {
+  const t = useT();
+  const setup = useRecSetup();
+  const mic = useMic((m) => m.state);
+  const ch = setup.armed[track.id];
+  useEffect(() => {
+    void listInputs();
+  }, []);
+  const record = () => {
+    useStore.getState().set({ selectedTrackId: track.id });
+    void toggleRecord();
+  };
+  return (
+    <div className="audio-in">
+      <label className="midi-in">
+        <span>{t('rec.input')}</span>
+        <select value={setup.deviceId ?? ''} onChange={(e) => useRecSetup.setState({ deviceId: e.target.value || null })}>
+          <option value="">{t('rec.defaultInput')}</option>
+          {setup.devices.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.label}
+            </option>
+          ))}
+        </select>
+        <select value={ch ?? 0} onChange={(e) => armTrack(track.id, Number(e.target.value))} title={t('rec.channelHint')}>
+          {Array.from({ length: 8 }, (_, i) => (
+            <option key={i} value={i}>
+              {t('rec.inputN', { n: i + 1 })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="audio-in-btns">
+        <button className={`mini arm ${ch !== undefined ? 'on' : ''}`} onClick={() => armTrack(track.id, ch !== undefined ? null : 0)} title={t('rec.arm')}>
+          ● {t('rec.armShort')}
+        </button>
+        <button className={`mini ${setup.monitor ? 'on' : ''}`} onClick={() => useRecSetup.setState({ monitor: !setup.monitor })} title={t('rec.monitorHint')}>
+          🎧 {t('rec.monitorShort')}
+        </button>
+        <button className={`btn rec-here ${mic === 'recording' || mic === 'countin' ? 'on' : ''}`} onClick={record}>
+          {mic === 'recording' || mic === 'countin' ? `■ ${t('rec.stop')}` : `● ${t('rec.here')}`}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function MidiInRow({ track }: { track: Track }) {
   const t = useT();
   const inputs = useDevices((d) => d.midiInputs);
