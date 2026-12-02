@@ -91,7 +91,7 @@ tool('add_track', 'Add a track. Give an instrument id (preset or imported, see l
   name: z.string().optional(),
 });
 
-tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too).', {
+tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too). follow_tempo (audio tracks): its clips follow the song tempo from the tempo they were recorded or made at — a DJ\'s sync: record at 120, change to 130, and the takes play at 130 — or false to play at their own speed again.', {
   track_id: z.string(),
   name: z.string().optional(),
   instrument: z.string().optional(),
@@ -103,6 +103,7 @@ tool('update_track', 'Change a track: name, instrument preset (same kind), volum
   delay: z.number().min(0).max(1).optional(),
   tone: z.number().min(0).max(1).optional(),
   polarity: z.boolean().optional().describe('Invert the polarity (phase) of the track'),
+  follow_tempo: z.boolean().optional(),
 });
 
 tool(

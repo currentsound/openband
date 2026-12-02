@@ -15,6 +15,7 @@ import { setLowLatency, useLowLatency } from '../lowLatency';
 import { desktopNative, useNativeStatus } from '../audio/native';
 import { engine } from '../audio/engine';
 import { armTrack, listInputs, useMic, useRecSetup } from '../recording';
+import { followsTempo, outOfSync } from '../audio/clipEdit';
 import { toggleRecord } from './Toolbar';
 
 /** Low-latency monitoring (G8.7): on for the selected track's native instrument, with what it measures. */
@@ -180,11 +181,24 @@ function AudioInRow({ track }: { track: Track }) {
         <button className={`mini ${setup.monitor ? 'on' : ''}`} onClick={() => useRecSetup.setState({ monitor: !setup.monitor })} title={t('rec.monitorHint')}>
           🎧 {t('rec.monitorShort')}
         </button>
+        <SyncToggle trackId={track.id} />
         <button className={`btn rec-here ${mic === 'recording' || mic === 'countin' ? 'on' : ''}`} onClick={record}>
           {mic === 'recording' || mic === 'countin' ? `■ ${t('rec.stop')}` : `● ${t('rec.here')}`}
         </button>
       </div>
     </div>
+  );
+}
+
+/** Follow the song tempo (issue #19): the track's clips stretch to it from the tempo they were made at. */
+function SyncToggle({ trackId }: { trackId: string }) {
+  const t = useT();
+  const on = useStore((s) => followsTempo(s.project, trackId));
+  const off = useStore((s) => outOfSync(s.project, trackId));
+  return (
+    <button className={`mini ${on ? 'on' : ''} ${off ? 'lit' : ''}`} onClick={() => void runCommand('update_track', { track_id: trackId, follow_tempo: !on }, 'ui').catch((e) => useStore.getState().notify((e as Error).message))} title={on ? t('sync.onHint') : off ? t('sync.offHint', { n: off }) : t('sync.hint')}>
+      ⇄ {t('sync.label')}
+    </button>
   );
 }
 

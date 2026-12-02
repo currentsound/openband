@@ -57,7 +57,7 @@ import { projectAt, restoreAt, timeline } from './journal';
 import { exportDawproject, importDawproject } from './interop/dawproject';
 import { addLoop, findLoops } from './loopsLive';
 import { detectTempo, stretchFactor } from './audio/stretch';
-import { reorderRegion, trimRegionStart } from './audio/clipEdit';
+import { reorderRegion, setFollowTempo, trimRegionStart } from './audio/clipEdit';
 import { DRUM_STYLES, generateDrums, spansFor, type DrumStyle, type DrummerOptions } from './generate/drummer';
 
 /** A key in KEYS' spelling, from any common way of writing it; an error the AI can act on otherwise. */
@@ -453,8 +453,10 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { track_id: track.id, name: track.name, kind: track.kind, instrument: track.instrument };
   },
 
-  update_track: ({ track_id, name, instrument, volume, pan, mute, solo, reverb, delay, tone, polarity }) => {
+  update_track: ({ track_id, name, instrument, volume, pan, mute, solo, reverb, delay, tone, polarity, follow_tempo }) => {
     const t = requireTrack(st().project, track_id);
+    if (follow_tempo !== undefined && t.kind !== 'audio') throw new Error('follow_tempo is for audio tracks');
+    let sync: { changed: number; unknown: number } | null = null;
     if (instrument !== undefined) {
       const preset = findInstrument(instrument);
       if (!preset) throw new Error(`Unknown instrument "${instrument}"`);
@@ -478,8 +480,12 @@ export const commands: Record<string, (args: P) => unknown> = {
         if (polarity) tr.polarity = true;
         else delete tr.polarity;
       }
+      // Issue #19: sync the track's clips to the song tempo.
+      if (follow_tempo !== undefined) sync = setFollowTempo(d, t.id, !!follow_tempo);
     });
-    return summarize(st().project).tracks.find((x) => x.id === t.id);
+    const out = summarize(st().project).tracks.find((x) => x.id === t.id);
+    const s2 = sync as { changed: number; unknown: number } | null;
+    return s2 ? { ...out, follow_tempo: !!follow_tempo, clips_changed: s2.changed, ...(s2.unknown ? { clips_of_unknown_tempo: s2.unknown, hint: 'Call detect_tempo on those clips first' } : {}) } : out;
   },
 
   set_track_effects: ({ track_id, amp, eq, compressor }) => {

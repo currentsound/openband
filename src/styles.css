@@ -755,7 +755,11 @@ input[type='range']::-moz-range-thumb {
 }
 .th-btns {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  /* Four buttons a row at most: an audio track's arm and sync go to a second row, the name keeps its room. */
+  max-width: 108px;
 }
 .ms {
   width: 24px;
@@ -6545,4 +6549,21 @@ div.ca-steps {
   color: var(--dim);
   font-size: 11px;
   background: none;
+}
+
+/* Issue #19: the Sync button, lit when clips were recorded at another tempo. */
+.ms.sync.lit,
+.audio-in-btns .mini.lit {
+  color: #111;
+  background: var(--cycle);
+  animation: sync-pulse 1.6s ease-in-out infinite;
+}
+.ms.sync.on {
+  color: #111;
+  background: var(--accent-2);
+}
+@keyframes sync-pulse {
+  50% {
+    filter: brightness(1.25);
+  }
 }

@@ -308,7 +308,7 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
           first ??= { region: getRegion(useStore.getState().project, host.id)!, seconds: info.duration };
           continue;
         }
-        const region = addAudioRegion(info, { trackId: track?.kind === 'audio' ? track.id : undefined, startBeat: plan.regionStart });
+        const region = addAudioRegion(info, { trackId: track?.kind === 'audio' ? track.id : undefined, startBeat: plan.regionStart, originalBpm: p.bpm });
         useStore.getState().commit((d) => bindPendingFlubs(d, d.regions.find((r) => r.id === region.id)));
         recorded.push({ track_id: region.trackId, region_id: region.id, kind: 'region' });
         first ??= { region, seconds: info.duration };
@@ -348,7 +348,7 @@ async function punchInto(trackId: string, pcm: Float32Array, punch: Punch, sr: n
   if (!host || !src) {
     // Nothing to punch into: the take becomes a clip of its own (without the crossfade lead-in).
     const info = await importSample(encodeMonoWav(pcm.subarray(Math.round(FADE * sr)), sr), name);
-    const r = addAudioRegion(info, { trackId, startBeat: punch.inBeat, lengthBeats: punch.outBeat - punch.inBeat });
+    const r = addAudioRegion(info, { trackId, startBeat: punch.inBeat, lengthBeats: punch.outBeat - punch.inBeat, originalBpm: bpm });
     return { region_id: r.id, kind: 'region' };
   }
   // The clip as it plays (from its offset), at the recording's sample rate.
@@ -367,7 +367,7 @@ async function punchInto(trackId: string, pcm: Float32Array, punch: Punch, sr: n
   const composite = punchComposite(orig, pcm, inS, outS, Math.round(FADE * sr));
   const info = await importSample(encodeMonoWav(composite, sr), name.replace(/\.wav$/, ' (punch).wav'));
   const { takes } = withTakes(host, Date.now(), () => uid('take'));
-  const take = { id: uid('take'), name: nextTakeName(takes), notes: [], audio: { sampleId: info.id, offset: 0, gain: host.audio!.gain }, createdAt: Date.now(), author: 'user' as const };
+  const take = { id: uid('take'), name: nextTakeName(takes), notes: [], audio: { sampleId: info.id, offset: 0, gain: host.audio!.gain, stretch: { mode: 'off' as const, originalBpm: bpm } }, createdAt: Date.now(), author: 'user' as const };
   useStore.getState().commit((d) => {
     const x = d.regions.find((r) => r.id === host.id)!;
     x.takes = [...takes, take];
@@ -386,7 +386,9 @@ function takeHost(trackId: string, beat: number, bpm: number): Region | undefine
 function addTakeTo(regionId: string, info: { id: string; duration: number }, bpm: number): { take_id: string } {
   const host = getRegion(useStore.getState().project, regionId)!;
   const { takes } = withTakes(host, Date.now(), () => uid('take'));
-  const take = { id: uid('take'), name: nextTakeName(takes), notes: [], audio: { sampleId: info.id, offset: 0, gain: host.audio!.gain }, createdAt: Date.now(), author: 'user' as const };
+  // A clip that follows the tempo keeps following it with the new take.
+  const mode = host.audio!.stretch?.mode === 'follow_tempo' ? ('follow_tempo' as const) : ('off' as const);
+  const take = { id: uid('take'), name: nextTakeName(takes), notes: [], audio: { sampleId: info.id, offset: 0, gain: host.audio!.gain, stretch: { mode, originalBpm: bpm } }, createdAt: Date.now(), author: 'user' as const };
   useStore.getState().commit((d) => {
     const x = d.regions.find((r) => r.id === regionId)!;
     x.takes = [...takes, take];
@@ -402,8 +404,9 @@ function addTakeTo(regionId: string, info: { id: string; duration: number }, bpm
 async function loopTakes(trackId: string | undefined, passes: Float32Array[], sr: number, name: string, start: number, length: number): Promise<{ region_id: string; kind: 'loop'; takes: number }> {
   const samples = [];
   for (const [i, pcm] of passes.entries()) samples.push(await importSample(encodeMonoWav(pcm, sr), name.replace(/\.wav$/, ` take ${i + 1}.wav`)));
-  const region = addAudioRegion(samples[samples.length - 1], { trackId, startBeat: start, lengthBeats: length });
-  const takes = samples.map((info, i) => ({ id: uid('take'), name: `Take ${i + 1}`, notes: [], audio: { sampleId: info.id, offset: 0, gain: 1 }, createdAt: Date.now() + i, author: 'user' as const }));
+  const bpm = useStore.getState().project.bpm;
+  const region = addAudioRegion(samples[samples.length - 1], { trackId, startBeat: start, lengthBeats: length, originalBpm: bpm });
+  const takes = samples.map((info, i) => ({ id: uid('take'), name: `Take ${i + 1}`, notes: [], audio: { sampleId: info.id, offset: 0, gain: 1, stretch: { mode: 'off' as const, originalBpm: bpm } }, createdAt: Date.now() + i, author: 'user' as const }));
   useStore.getState().commit((d) => {
     const x = d.regions.find((r) => r.id === region.id)!;
     x.takes = takes;

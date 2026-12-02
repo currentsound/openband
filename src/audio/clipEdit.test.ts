@@ -46,3 +46,27 @@ describe('trim start (issue #11)', () => {
     expect(r.start + r.notes[0].start).toBe(3);
   });
 });
+
+describe('sync recorded audio to the tempo (issue #19)', () => {
+  it('a take recorded at 120 follows the song at 130: same 8 beats, the audio stretched to fill them', async () => {
+    const { setFollowTempo, outOfSync, followsTempo } = await import('./clipEdit');
+    const { stretchFactor } = await import('./stretch');
+    const r = clip('a', 0, 8);
+    r.audio!.stretch = { mode: 'off', originalBpm: 120 };
+    const p = { bpm: 130, regions: [r, clip('b', 0, 4, 'other')] };
+    expect(outOfSync(p, 't')).toBe(1);
+    expect(setFollowTempo(p, 't', true)).toEqual({ changed: 1, unknown: 0 });
+    expect(r.length).toBe(8);
+    // 4 s of audio (8 beats at 120) now last 8 beats at 130.
+    expect((4 * stretchFactor(r.audio!, 130) * 130) / 60).toBeCloseTo(8, 6);
+    expect(followsTempo(p, 't')).toBe(true);
+    expect(outOfSync(p, 't')).toBe(0);
+    setFollowTempo(p, 't', false);
+    expect(r.audio!.stretch!.mode).toBe('off');
+  });
+  it('leaves clips of unknown tempo alone, and says how many', async () => {
+    const { setFollowTempo } = await import('./clipEdit');
+    const p = { bpm: 100, regions: [clip('a', 0, 8)] };
+    expect(setFollowTempo(p, 't', true)).toEqual({ changed: 0, unknown: 1 });
+  });
+});

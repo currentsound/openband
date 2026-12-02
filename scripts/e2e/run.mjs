@@ -2085,6 +2085,19 @@ tests.audioTrack = async () => {
       const p = useStore.getState().project;
       return { tracks: p.tracks.length, regions: p.regions.map((r) => ({ track: r.trackId === track, takes: r.takes?.length ?? 0 })), error: edit.useMic.getState().error };
     });
+    // Issue #19: the takes know their tempo; at a new tempo, Sync makes them follow it.
+    const sync = await p.evaluate(async () => {
+      const { commands, useStore, engine } = window.openband;
+      const region = () => useStore.getState().project.regions[0];
+      const recordedAt = region().audio.stretch?.originalBpm;
+      const beatsAt240 = region().length;
+      await commands.set_tempo({ bpm: 180 });
+      const unsynced = region().length;
+      const r = await commands.update_track({ track_id: region().trackId, follow_tempo: true });
+      for (let i = 0; i < 100 && !engine.players.length; i++) await new Promise((res) => setTimeout(res, 50));
+      return { recordedAt, beatsAt240, unsynced, synced: region().length, mode: region().audio.stretch.mode, takeModes: region().takes.map((t) => t.audio.stretch?.mode), changed: r.clips_changed, playing: engine.players.length };
+    });
+    check(sync.recordedAt === 240 && sync.mode === 'follow_tempo' && Math.abs(sync.synced - sync.beatsAt240) < 0.01 && sync.takeModes.every((m) => m === 'follow_tempo') && sync.playing > 0, `a take recorded at 240 BPM knows it; at 180 Sync makes it follow the tempo, keeping its ${sync.beatsAt240.toFixed(2)} beats (takes too: ${sync.takeModes.join(', ')}; ${sync.playing} stretched player)`);
     check(rec.tracks === 1 && rec.regions.length === 1 && rec.regions[0].track && rec.regions[0].takes === 2, `Record with an audio track selected records onto it, and again at the same place makes a second take of the same clip (tracks ${rec.tracks}, regions ${JSON.stringify(rec.regions)}${rec.error ? `, ${rec.error}` : ''})`);
 
     const ed = await p.evaluate(async () => {

@@ -139,7 +139,7 @@ export async function instrumentFromSoundFont(sf: SoundFont, presetIndex: number
 // ---------- audio clips ----------
 
 /** Put a sample on the timeline. Creates an audio track when none is given. */
-export function addAudioRegion(info: SampleInfo, opts: { trackId?: string; startBeat?: number; name?: string; offset?: number; lengthBeats?: number; gain?: number } = {}) {
+export function addAudioRegion(info: SampleInfo, opts: { trackId?: string; startBeat?: number; name?: string; offset?: number; lengthBeats?: number; gain?: number; originalBpm?: number } = {}) {
   const s = st();
   let trackId = opts.trackId;
   const existing = trackId ? getTrack(s.project, trackId) : undefined;
@@ -158,7 +158,8 @@ export function addAudioRegion(info: SampleInfo, opts: { trackId?: string; start
     start: Math.max(0, opts.startBeat ?? 0),
     length: opts.lengthBeats ?? Math.max(0.25, ((info.duration - offset) * bpm) / 60),
     notes: [],
-    audio: { sampleId: info.id, offset, gain: opts.gain ?? 1, ...originalTempo(info) },
+    // A recording knows its tempo (the song's when it was made, issue #19); a file, from its name or onsets.
+    audio: { sampleId: info.id, offset, gain: opts.gain ?? 1, ...(opts.originalBpm ? { stretch: { mode: 'off' as const, originalBpm: opts.originalBpm } } : originalTempo(info)) },
   };
   st().commit((d) => void d.regions.push(region));
   st().selectRegion(region);

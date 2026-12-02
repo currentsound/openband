@@ -2,8 +2,9 @@ import { RegionFlags, RulerFlags } from './Flubs';
 import { ContributionBadge } from './Ensemble';
 import { useEnsemble } from '../ensemble/engines';
 import { armTrack, useRecSetup } from '../recording';
+import { runCommand } from '../commands';
 import { snapFor, toggleSnap, useSnap } from '../ui/regionEdit';
-import { trimRegionStart } from '../audio/clipEdit';
+import { followsTempo, outOfSync, trimRegionStart } from '../audio/clipEdit';
 import { hasAutomation, targetKey } from '../automation';
 import { stretchFactor } from '../audio/stretch';
 import { memo, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
@@ -229,6 +230,26 @@ function ArmButton({ trackId }: { trackId: string }) {
   );
 }
 
+/**
+ * Sync (issue #19): the audio clips of the track follow the song tempo from the tempo they were recorded at.
+ * Shown when the tempo changed under clips that don't follow it (lit), or while they follow it (on).
+ */
+function SyncButton({ trackId }: { trackId: string }) {
+  const t = useT();
+  const off = useStore((s) => outOfSync(s.project, trackId));
+  const on = useStore((s) => followsTempo(s.project, trackId));
+  if (!off && !on) return null;
+  return (
+    <button
+      className={`ms sync ${on ? 'on' : 'lit'}`}
+      onClick={() => void runCommand('update_track', { track_id: trackId, follow_tempo: !on }, 'ui').catch((e) => useStore.getState().notify((e as Error).message))}
+      title={on ? t('sync.onHint') : t('sync.offHint', { n: off })}
+    >
+      ⇄
+    </button>
+  );
+}
+
 /** The punch range on the ruler (F25). */
 function PunchBand({ zoom }: { zoom: number }) {
   const punch = useRecSetup((s) => s.punch);
@@ -385,6 +406,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
           A
         </button>
         {track.kind === 'audio' && <ArmButton trackId={track.id} />}
+        {track.kind === 'audio' && <SyncButton trackId={track.id} />}
         <button
           className="ms gen"
           onClick={() => {

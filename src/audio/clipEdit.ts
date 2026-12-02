@@ -73,3 +73,36 @@ export function reorderRegion(regions: Region[], id: string, to: 'front' | 'back
   const rest = regions.filter((x) => x.id !== id);
   return to === 'front' ? [...rest, r] : [r, ...rest];
 }
+
+/**
+ * Sync (issue #19): the audio clips of a track follow the song's tempo from the tempo they were recorded
+ * or made at (on), or play at their own speed again (off), as a DJ's sync button. Regions keep their place
+ * and length in beats (a tempo change doesn't move them): following, the audio fills them as it did at the
+ * tempo it was recorded at. Takes follow along. Clips whose tempo isn't known are left alone and counted.
+ */
+export function setFollowTempo(p: { bpm: number; regions: Region[] }, trackId: string, on: boolean): { changed: number; unknown: number } {
+  let changed = 0;
+  let unknown = 0;
+  for (const r of p.regions) {
+    if (r.trackId !== trackId || !r.audio) continue;
+    const orig = r.audio.stretch?.originalBpm;
+    if (on && !orig) {
+      unknown++;
+      continue;
+    }
+    const mode = on ? 'follow_tempo' : 'off';
+    if ((r.audio.stretch?.mode ?? 'off') === mode) continue;
+    r.audio.stretch = { ...(r.audio.stretch ?? { mode: 'off' }), mode };
+    for (const tk of r.takes ?? []) if (tk.audio) tk.audio.stretch = { ...(tk.audio.stretch ?? {}), originalBpm: tk.audio.stretch?.originalBpm ?? orig, mode };
+    changed++;
+  }
+  return { changed, unknown };
+}
+
+/** Audio clips of a track made at another tempo than the song's that don't follow it: what Sync would fix. */
+export const outOfSync = (p: { bpm: number; regions: Region[] }, trackId: string) =>
+  p.regions.filter((r) => r.trackId === trackId && r.audio?.stretch?.originalBpm && (r.audio.stretch.mode ?? 'off') === 'off' && Math.abs(r.audio.stretch.originalBpm - p.bpm) > 0.01).length;
+export const followsTempo = (p: { regions: Region[] }, trackId: string) => {
+  const clips = p.regions.filter((r) => r.trackId === trackId && r.audio);
+  return clips.length > 0 && clips.every((r) => r.audio!.stretch?.mode === 'follow_tempo');
+};

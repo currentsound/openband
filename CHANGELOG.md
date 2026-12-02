@@ -23,6 +23,8 @@ Everything that was open on GitHub, in one release.
   - For AIs: `update_region` gains `trim_start_bar` and `order` (front/back); `record_audio` records onto the selected audio track by default. Splitting a stretched clip now continues from the right point of its file.
   - Not done: no separate input device per track (one device for all, an input channel each), no visible take lanes on the timeline (takes are in the region's Takes dialog, as before).
   - Tests: the overlap, trim, split and reorder logic; e2e through Chrome's fake microphone: two recordings on a selected audio track make one clip with 2 takes and no new track; a silent clip on top silences the clip under it in the export (−57 dB, reverb tail only; −15 dB once sent to the back); trim, split, copy and paste land where expected.
+- **Sync recorded audio to a new tempo** (#19): recordings now remember the tempo they were made at (they used to guess it from the audio, or not at all). Change the tempo and the track shows a lit **⇄ Sync** button, also *Sync to tempo* in its Smart Controls: one click and its clips and takes follow the song tempo, time-stretched as loops already were; click again for their own speed. Regions keep their place and length in beats. New takes on a synced clip stay synced. For AIs: `update_track` gains `follow_tempo`. Tested: two takes recorded at 240 BPM, the tempo set to 180, Sync: both takes follow, the clip keeps its 6.24 beats and plays stretched.
+- The track header's buttons wrap to a second row, so an audio track's name isn't squeezed out by its arm and sync buttons.
 
 ## v0.7.23 "Vertical clips (C3.a, C3.c)"
 
