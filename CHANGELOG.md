@@ -7,6 +7,7 @@ All notable changes to OpenBand. The v0.2 work follows [docs/SPEC.md](docs/SPEC.
 Everything that was open on GitHub, in one release.
 
 - **"Brightness" is now "Cutoff"** (#20): the knob is a resonant low-pass, as on a DJ mixer or Maschine, not a treble boost. Smart Controls and automation lanes say so, in English and Italian.
+- **DAWproject import keeps a flat EQ bypassed** (#18): Cubase writes its channel EQ on every track; OpenBand turned it on with the mid moved. Now only bands that are switched on and boost or cut count: with none, the EQ stays off with its mid centred. The strongest bell is the mid, the other bells become extra bands, a high-pass becomes the high-pass filter.
 
 ## v0.7.23 "Vertical clips (C3.a, C3.c)"
 

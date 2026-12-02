@@ -121,7 +121,8 @@ describe('DAWproject import: Studio One-style fixture', () => {
     const c = codes(report);
     expect(c).toEqual(expect.arrayContaining(['group', 'tempo_changes', 'instrument_replaced', 'plugin', 'send', 'audio_missing', 'fade']));
     expect(report.items.find((i) => i.code === 'group')!.detail).toBe('Rhythm Section');
-    expect(report.items.filter((i) => i.code === 'plugin').map((i) => i.detail).join(' | ')).toMatch(/highPass.*VintageVerb|VintageVerb.*highPass/);
+    expect(report.items.filter((i) => i.code === 'plugin').map((i) => i.detail).join(' | ')).toMatch(/VintageVerb/);
+    expect(keys.fx?.eq.hpf).toEqual({ on: true, hz: 40 }); // the high-pass band is imported since #18
     expect(report.items.find((i) => i.code === 'tempo_changes')!.detail).toMatch(/96–104/);
   });
 });
@@ -267,5 +268,41 @@ describe('DAWproject and native plugins (G8.9)', () => {
     const bi = back.instruments!.find((i) => i.id === bt.instrument)!;
     expect(Buffer.from(bi.native!.state_b64!, 'base64').toString()).toBe('surge-state');
     expect(bt.fx!.plugins![0]).toMatchObject({ name: 'EQ+', format: 'vst3', on: false, native: { id: eq.id, state_b64: t.fx.plugins![0].native!.state_b64 } });
+  });
+});
+
+describe('DAWproject import: a channel EQ with nothing to do (issue #18)', () => {
+  const projectXml = (eq: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<Project version="1.0"><Application name="Cubase" version="14"/>
+<Transport><Tempo unit="bpm" value="120"/><TimeSignature numerator="4" denominator="4"/></Transport>
+<Structure>
+  <Track contentType="audio" id="t1" name="Gtr"><Channel role="regular" id="c1" destination="m"><Devices>${eq}</Devices><Volume unit="decibel" value="0"/></Channel></Track>
+  <Channel role="master" id="m"><Volume unit="decibel" value="0"/></Channel>
+</Structure><Arrangement id="a"><Lanes timeUnit="beats" id="l"/></Arrangement></Project>`;
+  const load1 = (eq: string) => dawprojectToProject(zipSync({ 'project.xml': new TextEncoder().encode(projectXml(eq)) })).project.tracks[0];
+
+  it('stays bypassed with its mid centred when every band is flat or switched off', () => {
+    const t = load1(`<Equalizer deviceName="Channel EQ" deviceRole="audioFX" id="e"><Enabled value="true"/>
+      <Band type="lowShelf"><Freq unit="hertz" value="100"/><Gain unit="decibel" value="0"/></Band>
+      <Band type="bell"><Freq unit="hertz" value="250"/><Gain unit="decibel" value="-6"/><Enabled value="false"/></Band>
+      <Band type="bell"><Freq unit="hertz" value="1500"/><Gain unit="decibel" value="0"/></Band>
+      <Band type="highShelf"><Freq unit="hertz" value="8000"/><Gain unit="decibel" value="0"/></Band></Equalizer>`);
+    expect(t.fx?.eq.on ?? false).toBe(false);
+    expect(t.fx?.eq.mid ?? 0).toBe(0);
+    expect(t.fx?.eq.midFreq ?? 1000).toBe(1000);
+  });
+
+  it('is on, with the strongest bell as the mid and the others as extra bands, when it does something', () => {
+    const t = load1(`<Equalizer deviceName="Channel EQ" deviceRole="audioFX" id="e">
+      <Band type="bell"><Freq unit="hertz" value="400"/><Gain unit="decibel" value="-2"/><Q unit="linear" value="2"/></Band>
+      <Band type="bell"><Freq unit="hertz" value="3000"/><Gain unit="decibel" value="4"/></Band>
+      <Band type="highPass"><Freq unit="hertz" value="80"/></Band></Equalizer>`);
+    expect(t.fx?.eq).toMatchObject({ on: true, mid: 4, midFreq: 3000, low: 0, high: 0, hpf: { on: true, hz: 80 }, bands: [{ hz: 400, gain: -2, q: 2 }] });
+  });
+
+  it('a switched-off EQ device stays off', () => {
+    const t = load1(`<Equalizer deviceName="EQ" deviceRole="audioFX" id="e"><Enabled value="false"/>
+      <Band type="bell"><Freq unit="hertz" value="400"/><Gain unit="decibel" value="-9"/></Band></Equalizer>`);
+    expect(t.fx?.eq.on ?? false).toBe(false);
   });
 });

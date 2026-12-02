@@ -241,14 +241,28 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
     for (const d of devices) {
       if (d === instrument) continue;
       if (d.tagName === 'Equalizer') {
-        const bands = kids(d, 'Band');
-        const gainOf = (b: Element) => num(kid(b, 'Gain'), 'value', 0);
-        const low = bands.find((b) => attr(b, 'type') === 'lowShelf');
-        const high = bands.find((b) => attr(b, 'type') === 'highShelf');
-        const bell = bands.find((b) => attr(b, 'type') === 'bell');
-        fx.eq = { on: bool(kid(d, 'Enabled'), 'value') ?? true, low: clamp(low ? gainOf(low) : 0, -15, 15), mid: clamp(bell ? gainOf(bell) : 0, -15, 15), high: clamp(high ? gainOf(high) : 0, -15, 15), midFreq: clamp(bell ? num(kid(bell, 'Freq'), 'value', 1000) : 1000, 200, 6000) };
-        fxUsed = true;
-        const other = bands.filter((b) => b !== low && b !== high && b !== bell);
+        // Issue #18: only bands that are switched on and actually cut or boost count; an EQ with nothing to
+        // do (Cubase writes its channel EQ on every track) stays bypassed, with its mid centred.
+        const deviceOn = bool(kid(d, 'Enabled'), 'value') ?? true;
+        const bands = kids(d, 'Band').filter((b) => bool(kid(b, 'Enabled'), 'value') !== false);
+        const gainOf = (b: Element) => {
+          const g = kid(b, 'Gain');
+          const v = num(g, 'value', 0);
+          return attr(g, 'unit') === 'linear' ? (v > 0 ? 20 * Math.log10(v) : -15) : v;
+        };
+        const freqOf = (b: Element, dflt: number) => num(kid(b, 'Freq'), 'value', dflt);
+        const used = (b: Element) => Math.abs(gainOf(b)) > 0.05;
+        const low = bands.find((b) => attr(b, 'type') === 'lowShelf' && used(b));
+        const high = bands.find((b) => attr(b, 'type') === 'highShelf' && used(b));
+        const bells = bands.filter((b) => attr(b, 'type') === 'bell' && used(b)).sort((a, b) => Math.abs(gainOf(b)) - Math.abs(gainOf(a)));
+        const bell = bells[0];
+        const hp = bands.find((b) => attr(b, 'type') === 'highPass');
+        const on = deviceOn && !!(low || high || bell);
+        fx.eq = { on, low: clamp(low ? gainOf(low) : 0, -15, 15), mid: clamp(bell ? gainOf(bell) : 0, -15, 15), high: clamp(high ? gainOf(high) : 0, -15, 15), midFreq: clamp(bell ? freqOf(bell, 1000) : 1000, 200, 6000) };
+        if (deviceOn && bells.length > 1) fx.eq.bands = bells.slice(1).map((b) => ({ hz: clamp(freqOf(b, 1000), 20, 20000), gain: clamp(gainOf(b), -15, 15), q: clamp(num(kid(b, 'Q'), 'value', 1), 0.1, 18) }));
+        if (deviceOn && hp) fx.eq.hpf = { on: true, hz: clamp(freqOf(hp, 80), 20, 1000) };
+        if (on || fx.eq.hpf || fx.eq.bands) fxUsed = true;
+        const other = deviceOn ? bands.filter((b) => !['lowShelf', 'highShelf', 'bell', 'highPass'].includes(attr(b, 'type') ?? '')) : [];
         if (other.length) report.items.push({ code: 'plugin', track: info.name, detail: `EQ bands not imported: ${other.map((b) => attr(b, 'type')).join(', ')}` });
         continue;
       }
