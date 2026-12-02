@@ -37,7 +37,7 @@ function Graph({ versions, laneOf }: { versions: VersionMeta[]; laneOf: (b: stri
           }),
       )}
       {versions.map((v, i) => (
-        <circle key={v.id} cx={x(v.branch)} cy={y(i)} r={5} fill={COLORS[laneOf(v.branch) % COLORS.length]} stroke="#0c0d11" strokeWidth={2} />
+        <circle key={v.id} cx={x(v.branch)} cy={y(i)} r={5} fill={COLORS[laneOf(v.branch) % COLORS.length]} stroke="var(--bg)" strokeWidth={2} />
       ))}
     </svg>
   );

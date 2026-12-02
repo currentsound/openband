@@ -1,4 +1,5 @@
 import { openAudioSettings } from './AudioSettings';
+import { THEMES, setTheme, useTheme } from '../ui/theme';
 import { openAbout, useAbout } from './About';
 import { openWavExport } from './WavExport';
 import { useRef, useState } from 'react';
@@ -166,6 +167,7 @@ function ProjectMenu() {
   const t = useT();
   const lang = useLang((l) => l.lang);
   const close = () => setOpen(false);
+  const theme = useTheme((x) => x.pref);
   const available = useAbout((a) => a.available);
 
 
@@ -205,6 +207,14 @@ function ProjectMenu() {
             <button onClick={() => (close(), openWavExport())}>{t('menu.exportWav')}</button>
             <button onClick={() => (close(), commands.export_midi({}))}>{t('menu.exportMidi')}</button>
             <button onClick={() => (close(), openAudioSettings())}>{t('au.menu')}</button>
+            <div className="menu-theme" role="group" aria-label={t('theme.label')}>
+              <span>{t('theme.label')}</span>
+              {THEMES.map((th) => (
+                <button key={th} className={`mini ${theme === th ? 'on' : ''}`} onClick={() => setTheme(th)}>
+                  {t(`theme.${th}` as never)}
+                </button>
+              ))}
+            </div>
             <button onClick={() => (close(), openAbout())}>
               {t('about.menu')}
               {available && <span className="ab-dot" aria-label={t('about.available', { v: available })} />}
