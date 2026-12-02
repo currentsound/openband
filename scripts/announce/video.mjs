@@ -130,6 +130,41 @@ function draw(ctx, t, s) {
       ctx.lineTo(cut - 60, 520); ctx.bezierCurveTo(cut, 520, cut, 470, cut + 40, 560); ctx.bezierCurveTo(cut + 90, 700, cut + 110, base, Math.min(x1, cut + 170), base); ctx.stroke();
       ctx.fillStyle = '#eef0f6'; ctx.font = '700 46px Inter, sans-serif'; ctx.fillText('Filtro', (x0 + x1) / 2, 410);
     },
+    mixer() {
+      // Three tracks flow into one bus (a group), and send to a reverb return whose waves spread out.
+      const cols = ['#ff7a59', '#b14cff', '#3cc8ff'];
+      const bx = W / 2, by = 860, rx = W - 190, ry = 520;
+      cols.forEach((c, i) => {
+        const x = 190 + i * 190, y = 360;
+        const lvl = 0.5 + 0.4 * Math.sin(t * 2.2 + i * 1.7);
+        ctx.fillStyle = '#1b1c26'; ctx.beginPath(); ctx.roundRect(x - 50, y - 40, 100, 300, 18); ctx.fill();
+        ctx.fillStyle = c; ctx.fillRect(x - 32, y + 240 - lvl * 230, 18, lvl * 230);
+        ctx.fillStyle = '#eef0f6'; ctx.beginPath(); ctx.roundRect(x + 2, y + 230 - lvl * 210, 34, 22, 6); ctx.fill();
+        // The route to the bus, with a dot travelling along it.
+        ctx.strokeStyle = c; ctx.lineWidth = 8; ctx.globalAlpha = 0.7;
+        ctx.beginPath(); ctx.moveTo(x, y + 270); ctx.bezierCurveTo(x, y + 400, bx, by - 160, bx, by - 70); ctx.stroke();
+        ctx.globalAlpha = 1;
+        const u = (t * 0.6 + i / 3) % 1;
+        const bz = (a, b, c2, d) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u * u * c2 + u ** 3 * d;
+        ctx.fillStyle = c; ctx.beginPath(); ctx.arc(bz(x, x, bx, bx), bz(y + 270, y + 400, by - 160, by - 70), 14, 0, 7); ctx.fill();
+        // The send to the return.
+        ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.setLineDash([10, 12]); ctx.globalAlpha = 0.5;
+        ctx.beginPath(); ctx.moveTo(x + 50, y + 60); ctx.quadraticCurveTo((x + rx) / 2, y - 120, rx - 90, ry); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+      });
+      ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.roundRect(bx - 150, by - 70, 300, 140, 30); ctx.fill();
+      ctx.fillStyle = '#0c0d11'; ctx.font = '800 56px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('BUS', bx, by + 20);
+      for (let k = 0; k < 4; k++) {
+        const r = 40 + (((t * 0.7 + k / 4) % 1) * 130);
+        ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 6; ctx.globalAlpha = 1 - (r - 40) / 130;
+        ctx.beginPath(); ctx.arc(rx, ry, r, 0, 7); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#a78bfa'; ctx.beginPath(); ctx.arc(rx, ry, 52, 0, 7); ctx.fill();
+      ctx.fillStyle = '#eef0f6'; ctx.font = '700 40px Inter, sans-serif'; ctx.fillText('Riverbero', rx - 20, ry + 200);
+      ctx.strokeStyle = '#eef0f6'; ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(bx, by + 70); ctx.lineTo(bx, by + 150); ctx.stroke();
+      ctx.font = '700 40px Inter, sans-serif'; ctx.fillText('Master', bx, by + 200);
+    },
   };
   const grad = ctx.createLinearGradient(0, 0, W, H);
   grad.addColorStop(0, '#120f1f');
@@ -218,7 +253,7 @@ export async function renderVideo({ version, title, points, out, theme, chrome =
   const duration = intro + cards.length * each + outro;
   const scene = { W, H, title, version, cards, intro, each, outro, theme };
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const root = { cassette: 196, box: 220, proposals: 246.94, tests: 261.63, clips: 293.66, devices: 174.61 }[theme] ?? 220;
+  const root = { cassette: 196, box: 220, proposals: 246.94, tests: 261.63, clips: 293.66, devices: 174.61, mixer: 207.65 }[theme] ?? 220;
   const audio = `aevalsrc=0.05*sin(2*PI*${root}*t)*(1+0.3*sin(2*PI*0.5*t))+0.04*sin(2*PI*${root * 1.26}*t)+0.04*sin(2*PI*${root * 1.5}*t)+0.03*sin(2*PI*${root / 2}*t):s=48000:c=stereo`;
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-f', 'lavfi', '-i', audio, '-t', String(duration), '-af', `afade=t=in:d=1,afade=t=out:st=${duration - 1.5}:d=1.5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '20', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-shortest', out], { stdio: ['pipe', 'inherit', 'inherit'] });
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
