@@ -172,6 +172,8 @@ const en = {
   'sc.reverb': 'Reverb',
   'sc.echo': 'Echo',
   'mix.rev': 'Rev',
+  'mix.faderHint': 'Volume: drag, or double-click for 0 dB',
+  'dock.resize': 'Drag to resize the panel (double-click: tall / normal)',
   'mix.master': 'MASTER',
   'mix.out': 'Stereo out',
 
@@ -1675,6 +1677,8 @@ const it: Record<MessageKey, string> = {
   'sc.reverb': 'Riverbero',
   'sc.echo': 'Eco',
   'mix.rev': 'Rev',
+  'mix.faderHint': 'Volume: trascina, o doppio clic per 0 dB',
+  'dock.resize': 'Trascina per ridimensionare il pannello (doppio clic: alto / normale)',
   'mix.master': 'MASTER',
   'mix.out': 'Uscita stereo',
 

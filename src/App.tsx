@@ -8,6 +8,7 @@ import { Arrangement } from './components/Arrangement';
 import { Editor } from './components/Editor';
 import { SmartControls } from './components/SmartControls';
 import { Mixer } from './components/Mixer';
+import { DOCK_DEFAULT, setDockHeight, useDockSize } from './ui/dockSize';
 import { Library } from './components/Library';
 import { AIPanel } from './components/AIPanel';
 import { MusicalTyping } from './components/MusicalTyping';
@@ -219,6 +220,7 @@ export function App() {
   const annCount = (s.project.annotations ?? []).filter((a) => !a.resolved).length;
   const flubCount = (s.project.flubs ?? []).filter((f) => !f.resolved && f.kind === 'flub').length;
   const t = useT();
+  const dockHeight = useDockSize((d) => d.height);
 
   return (
     <div className="app">
@@ -228,7 +230,26 @@ export function App() {
         <div className="center">
           <Arrangement />
           {s.bottom && (
-            <div className="dock">
+            <div className="dock" style={{ height: dockHeight }}>
+              <div
+                className="dock-resize"
+                role="separator"
+                aria-orientation="horizontal"
+                title={t('dock.resize')}
+                onPointerDown={(e) => {
+                  (e.target as Element).setPointerCapture(e.pointerId);
+                  const y0 = e.clientY;
+                  const h0 = dockHeight;
+                  const move = (ev: PointerEvent) => setDockHeight(h0 + (y0 - ev.clientY));
+                  const up = () => {
+                    window.removeEventListener('pointermove', move);
+                    window.removeEventListener('pointerup', up);
+                  };
+                  window.addEventListener('pointermove', move);
+                  window.addEventListener('pointerup', up);
+                }}
+                onDoubleClick={() => setDockHeight(dockHeight > DOCK_DEFAULT + 20 ? DOCK_DEFAULT : window.innerHeight * 0.55)}
+              />
               <div className="dock-tabs">
                 <button className={s.bottom === 'smart' ? 'on' : ''} onClick={() => s.set({ bottom: 'smart' })}>
                   <I.Sliders width={14} height={14} /> Smart Controls

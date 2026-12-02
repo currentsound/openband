@@ -14,6 +14,9 @@ import { readMeter, resetMeters } from '../audio/meters';
 import { TARGETS, targetStatus } from '../analysis/liveLoudness';
 import { currentTarget, setMonitoring, useMonitoring } from '../monitoring';
 
+/** Fader 0..1 (0.8 = 0 dB) as dB, for the readout above it. */
+export const faderDb = (v: number) => (v <= 0.0005 ? '−∞' : `${(20 * Math.log10(v / 0.8)).toFixed(1)}`.replace('-', '−'));
+
 const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(1) : '–');
 
 /** Live LUFS of the master (momentary, short-term, integrated, true peak) against a target, plus Mono and Dim. */
@@ -93,10 +96,24 @@ function Strip({ track }: { track: Track }) {
   return (
     <div className={`strip ${selected ? 'selected' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>
       <div className="strip-knobs">
-        <Knob label={t('sc.pan')} size={34} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
-        <Knob label={t('mix.rev')} size={34} value={track.reverb} color="#a78bfa" defaultValue={0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
-        <Knob label={t('sc.echo')} size={34} value={track.delay} color="#22d3ee" defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.delay = v))} format={() => ''} />
+        <Knob label={t('sc.pan')} size={26} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
+        <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
+        <Knob label={t('sc.echo')} size={26} value={track.delay} color="#22d3ee" defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.delay = v))} format={() => ''} />
       </div>
+      <div className="strip-tools">
+        <button
+          className={`strip-fx ${track.fx && (track.fx.amp.on || track.fx.eq.on || track.fx.comp.on) ? 'on' : ''}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            set({ selectedTrackId: track.id, bottom: 'fx' });
+          }}
+          title={t('fx.open')}
+        >
+          FX
+        </button>
+        <RoleSelect track={track} className="strip-role" compact />
+      </div>
+      <div className="strip-db">{faderDb(track.volume)}</div>
       <div className="strip-fader">
         <Meter id={track.id} />
         <input
@@ -106,7 +123,9 @@ function Strip({ track }: { track: Track }) {
           max={1}
           step={0.005}
           value={track.volume}
+          title={t('mix.faderHint')}
           onPointerDown={checkpoint}
+          onDoubleClick={() => update((t) => void (t.volume = 0.8), true)}
           onChange={(e) => update((t) => void (t.volume = Number(e.target.value)))}
         />
       </div>
@@ -117,17 +136,6 @@ function Strip({ track }: { track: Track }) {
           Ø
         </button>
       </div>
-      <button
-        className={`strip-fx ${track.fx && (track.fx.amp.on || track.fx.eq.on || track.fx.comp.on) ? 'on' : ''}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          set({ selectedTrackId: track.id, bottom: 'fx' });
-        }}
-        title={t('fx.open')}
-      >
-        FX
-      </button>
-      <RoleSelect track={track} className="strip-role" compact />
       <div className="strip-name">{track.name}</div>
     </div>
   );
@@ -163,6 +171,7 @@ export function Mixer() {
             {t('an.run')}
           </button>
         </div>
+        <div className="strip-db">{faderDb(master)}</div>
         <div className="strip-fader">
           <Meter id="master" />
           <input

@@ -18,7 +18,7 @@
 - **Per-track effects**: amp simulator (drive, cabinet tone, level), 3-band EQ with sweepable mids and a compressor with gain-reduction meter.
 - **Automation** of volume, pan, cutoff, reverb and echo: draw curves in a lane under each track.
 - **Plugins (Web Audio Modules 2.0)** — the open plugin standard of the web: browse the community collection of synths, drum machines, amps, pedals and reverbs, or load any WAM from a URL. Plugin instruments play your MIDI, plugin effects go in each track's chain, their own windows open inside the studio and their settings are saved with the project and rendered in the WAV export.
-- **Mixer** with level meters, faders, mute and solo, sends and master.
+- **Mixer** with level meters, tall faders with a dB readout (double-click: 0 dB), mute and solo, sends and master. Drag the top edge of the bottom panel to make it taller (double-click: tall / normal).
 - **Musical typing** (keys A–' like a piano, Z/X for octave, C/V for velocity) and **Web MIDI** for external controllers.
 - **Live recording** into new regions, with metronome.
 - **Microphone recording and hum-to-MIDI**: record your voice or an instrument onto an audio track after a one-bar count-in (with latency compensation), or *hum a melody* and get it back as MIDI notes, snapped to the key and gently quantized. Any monophonic audio clip can be converted the same way. When the AI asks to record, you always confirm first.

@@ -912,6 +912,21 @@ input[type='range']::-moz-range-thumb {
 .dock-tabs .dock-close {
   padding: 0 7px;
 }
+.dock {
+  position: relative;
+}
+.dock-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  height: 8px;
+  cursor: ns-resize;
+  z-index: 6;
+}
+.dock-resize:hover {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
 .dock-body {
   flex: 1;
   min-height: 0;
@@ -1409,7 +1424,7 @@ input[type='range']::-moz-range-thumb {
   font: 800 11px/1 var(--font);
   letter-spacing: 0.16em;
   color: #c9bfff;
-  height: 66px;
+  height: 64px;
   display: flex;
   align-items: center;
 }
@@ -1421,21 +1436,38 @@ input[type='range']::-moz-range-thumb {
   width: 100%;
 }
 .strip-knobs .knob {
-  width: 42px !important;
+  width: 28px !important;
 }
 .strip-knobs .knob-readout {
   display: none;
 }
 .strip-knobs .knob-label {
-  font-size: 9.5px;
+  font-size: 9px;
   margin-top: 0;
+}
+/* Issue #14: FX and the role share a row, so the fader gets the height. */
+.strip-tools {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  justify-content: center;
+}
+.strip-tools .strip-role {
+  width: auto;
+  flex: 1;
+  min-width: 0;
+}
+.strip-db {
+  font: 600 10px/1 var(--mono, ui-monospace, monospace);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .strip-fader {
   flex: 1;
   display: flex;
   gap: 8px;
   align-items: stretch;
-  min-height: 0;
+  min-height: 90px;
 }
 .meter {
   width: 6px;
@@ -1456,8 +1488,9 @@ input[type='range']::-moz-range-thumb {
 .vfader {
   writing-mode: vertical-lr;
   direction: rtl;
-  width: 22px;
+  width: 30px;
   height: auto;
+  cursor: ns-resize;
 }
 input.vfader::-webkit-slider-runnable-track {
   width: 4px;
@@ -1468,16 +1501,16 @@ input.vfader::-webkit-slider-runnable-track {
   box-shadow: inset 0 0 0 1px var(--line-2);
 }
 input.vfader::-webkit-slider-thumb {
-  width: 22px;
-  height: 12px;
-  margin: 0 0 0 -9px;
+  width: 30px;
+  height: 18px;
+  margin: 0 0 0 -13px;
   border-radius: 3px;
   background: linear-gradient(180deg, #f5f5f7 0%, #b7b9c3 45%, #f5f5f7 50%, #b7b9c3 100%);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
 }
 input.vfader::-moz-range-thumb {
-  width: 22px;
-  height: 12px;
+  width: 30px;
+  height: 18px;
   border-radius: 3px;
 }
 .strip-btns {
