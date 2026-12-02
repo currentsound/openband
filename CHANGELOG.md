@@ -8,6 +8,7 @@ Everything that was open on GitHub, in one release.
 
 - **"Brightness" is now "Cutoff"** (#20): the knob is a resonant low-pass, as on a DJ mixer or Maschine, not a treble boost. Smart Controls and automation lanes say so, in English and Italian.
 - **DAWproject import keeps a flat EQ bypassed** (#18): Cubase writes its channel EQ on every track; OpenBand turned it on with the mid moved. Now only bands that are switched on and boost or cut count: with none, the EQ stays off with its mid centred. The strongest bell is the mid, the other bells become extra bands, a high-pass becomes the high-pass filter.
+- **MIDI is recorded where you played it** (#22): every recorded note landed about 100 ms late (0.16 beats at 92 BPM), because recording read the transport's clock, which runs ahead of the sound by the scheduler's look-ahead. Notes, fader moves written as automation, flub marks and device gestures are now placed by what is heard. Measured in the e2e test: notes played on the beat land within 0.01 beats of it (0.16 before).
 
 ## v0.7.23 "Vertical clips (C3.a, C3.c)"
 

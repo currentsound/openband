@@ -134,6 +134,17 @@ class AudioEngine {
   get position(): number {
     return this.ready ? transport().ticks / transport().PPQ : 0;
   }
+  /**
+   * Where the song is in what is heard right now (issue #22). `position` reads Tone's clock at its now(),
+   * which runs a lookAhead (100 ms) ahead of the sound: the transport is scheduled early. A note played live
+   * sounds at once, so a performance is placed by this one, or every recorded note lands late.
+   */
+  get heardPosition(): number {
+    if (!this.ready) return 0;
+    const tr = transport();
+    if (tr.state !== 'started') return this.position;
+    return Math.max(0, tr.getTicksAtTime(Tone.immediate()) / tr.PPQ);
+  }
   set position(beats: number) {
     if (this.ready) transport().ticks = Math.max(0, Math.round(beats * transport().PPQ));
   }

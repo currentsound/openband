@@ -4,7 +4,7 @@ import { migrate } from './migrations';
 import type { AutoTarget } from './types';
 
 vi.mock('./audio/engine', () => {
-  const engine = { position: 0, playing: true, contextRunning: true, play: async () => {}, stop: () => {}, noteOn: () => {}, noteOff: () => {}, unlock: async () => {}, sync: () => {}, setMonitoring: () => {}, fxChain: () => undefined };
+  const engine = { position: 0, get heardPosition() { return this.position; }, playing: true, contextRunning: true, play: async () => {}, stop: () => {}, noteOn: () => {}, noteOff: () => {}, unlock: async () => {}, sync: () => {}, setMonitoring: () => {}, fxChain: () => undefined };
   return { engine };
 });
 const { engine } = await import('./audio/engine');

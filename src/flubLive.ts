@@ -38,7 +38,7 @@ export function beginFlubTake(target: RecTarget) {
 export function markFlub(kind: FlubKind, o: { beat?: number; trackId?: string; text?: string; author?: 'user' | 'ai' } = {}): Flub {
   const live = useFlubLive.getState();
   const s = useStore.getState();
-  const beat = +(o.beat ?? engine.position).toFixed(4);
+  const beat = +(o.beat ?? engine.heardPosition).toFixed(4);
   const trackId = o.trackId ?? live.target?.trackId ?? s.selectedTrackId ?? undefined;
   const flub: Flub = { id: uid('flub'), beat, kind, createdAt: Date.now(), author: o.author ?? 'user', ...(trackId ? { trackId } : {}), ...(o.text ? { text: o.text.slice(0, 200) } : {}) };
   if (live.target && o.beat === undefined) {

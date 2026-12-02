@@ -49,7 +49,7 @@ function onChange(s: { project: Project; isPlaying: boolean }, prev: { project: 
   if (writing || s.project === prev.project) return;
   const mode = useAutoWrite.getState().mode;
   if (mode === 'off' || !s.isPlaying || isAiCommand()) return;
-  const at = engine.position;
+  const at = engine.heardPosition;
   const changes: { touch: Touch; value: number }[] = [];
   for (const t of s.project.tracks) {
     const before = prev.project.tracks.find((x) => x.id === t.id);
@@ -89,7 +89,7 @@ export function release(key: string) {
   const mode = useAutoWrite.getState().mode;
   if (mode === 'latch' && engine.playing) return void latched.push(x);
   if (mode !== 'touch') return;
-  const at = engine.position;
+  const at = engine.heardPosition;
   writing = true;
   try {
     useStore.getState().commit((d) => {
@@ -111,7 +111,7 @@ export function pluginMoved(trackId: string, slotId: string | null, paramId: str
   if (gesture === false) return release(key);
   const mode = useAutoWrite.getState().mode;
   if (mode === 'off' || !engine.playing) return;
-  const at = engine.position;
+  const at = engine.heardPosition;
   let x = touches.get(key);
   if (!x) {
     const t = useStore.getState().project.tracks.find((tr) => tr.id === trackId);
@@ -133,7 +133,7 @@ export function pluginMoved(trackId: string, slotId: string | null, paramId: str
 /** Playback stopped: latched values are written up to here. */
 function onStop() {
   if (!latched.length) return;
-  const at = engine.position;
+  const at = engine.heardPosition;
   const done = latched;
   latched = [];
   writing = true;

@@ -77,7 +77,7 @@ export function stopRecording() {
   const r = rec;
   rec = null;
   clearInterval(r.watch);
-  const now = engine.position;
+  const now = engine.heardPosition;
   for (const [pitch, p] of r.pending) r.notes.push({ ...finishNote(pitch, p.start, p.velocity, now), pass: p.pass });
   st().set({ isRecording: false });
   if (!r.notes.length) return void flushPendingFlubs();
@@ -157,12 +157,12 @@ export function liveNoteOn(pitch: number, velocity = st().velocity, src?: MidiSo
   held.set(heldKey(pitch, src), targets);
   const trackId = targets[0];
   phraseTrack = trackId;
-  phrases.noteOn(pitch, velocity, phraseClock(), engine.position);
+  phrases.noteOn(pitch, velocity, phraseClock(), engine.heardPosition);
   watchPhrase();
   if (!engine.contextRunning) void engine.unlock();
   for (const id of targets) engine.noteOn(id, pitch, velocity);
   useLive.setState((s) => ({ active: [...s.active.filter((p) => p !== pitch), pitch] }));
-  if (rec && targets.includes(rec.trackId)) rec.pending.set(pitch, { start: engine.position, velocity, pass: rec.pass });
+  if (rec && targets.includes(rec.trackId)) rec.pending.set(pitch, { start: engine.heardPosition, velocity, pass: rec.pass });
 }
 
 export function liveNoteOff(pitch: number, src?: MidiSource) {
@@ -175,7 +175,7 @@ export function liveNoteOff(pitch: number, src?: MidiSource) {
   const p = rec?.pending.get(pitch);
   if (rec && p) {
     rec.pending.delete(pitch);
-    rec.notes.push({ ...finishNote(pitch, p.start, p.velocity, engine.position), pass: p.pass });
+    rec.notes.push({ ...finishNote(pitch, p.start, p.velocity, engine.heardPosition), pass: p.pass });
   }
 }
 

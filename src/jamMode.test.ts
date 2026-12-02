@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The live transport: answers are scheduled on it, never stored.
 vi.mock('./audio/engine', () => {
-  const engine = { position: 2, playing: true, now: 10, scheduled: [] as unknown[], schedulePhrase(trackId: string, notes: unknown[], at: number) { this.scheduled.push({ trackId, notes, at }); return at + 2; }, stop: () => {}, sync: () => {}, noteOn: () => {}, noteOff: () => {} };
+  const engine = { position: 2, get heardPosition() { return this.position; }, playing: true, now: 10, scheduled: [] as unknown[], schedulePhrase(trackId: string, notes: unknown[], at: number) { this.scheduled.push({ trackId, notes, at }); return at + 2; }, stop: () => {}, sync: () => {}, noteOn: () => {}, noteOff: () => {} };
   return { engine };
 });
 const { useStore } = await import('./store');

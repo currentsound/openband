@@ -4,7 +4,7 @@ import { bestTakeAt, fixWindow, flubLoop, pedalCC, stepFlub } from './flubs';
 
 // The recorder drives the transport: here a fake one whose playhead the test moves.
 vi.mock('./audio/engine', () => {
-  const engine = { position: 0, playing: true, contextRunning: true, play: async () => {}, stop: () => {}, noteOn: () => {}, noteOff: () => {}, unlock: async () => {} };
+  const engine = { position: 0, get heardPosition() { return this.position; }, playing: true, contextRunning: true, play: async () => {}, stop: () => {}, noteOn: () => {}, noteOff: () => {}, unlock: async () => {} };
   return { engine };
 });
 const { engine } = await import('./audio/engine');

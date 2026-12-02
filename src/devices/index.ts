@@ -68,7 +68,7 @@ function onFrame(deviceId: string, f: { t: number; values: Record<string, number
     live.timer ??= setTimeout(flushLive, LIVE_MS);
     if (st().isPlaying && (m.write || useRecSetup.getState().armed[m.trackId] !== undefined)) {
       const take = takes.get(k) ?? { m, points: [] };
-      take.points.push({ beat: engine.position, value });
+      take.points.push({ beat: engine.heardPosition, value });
       takes.set(k, take);
     }
   }

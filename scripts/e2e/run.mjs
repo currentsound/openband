@@ -1945,6 +1945,48 @@ tests.midichannels = async () => {
   }
 };
 
+// Issue #22: a note played on the beat is recorded on the beat (not Tone's lookAhead later).
+tests.midiTiming = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const r = await p.evaluate(async () => {
+      const { commands, useStore, midiInput, Tone } = window.openband;
+      await commands.new_project({ name: 'Timing', bpm: 92, key: 'C' });
+      await commands.transport({ action: 'stop' });
+      const t = (await commands.add_track({ kind: 'drums', name: 'Kick' })).track_id;
+      useStore.getState().set({ selectedTrackId: t });
+      await midiInput.startRecording();
+      const tr = Tone.getTransport();
+      const errors = [];
+      for (let k = 0; k < 4; k++) {
+        // The next downbeat, as an AudioContext time: the moment its click sounds.
+        const at = tr.nextSubdivision('4n');
+        const beat = Math.round(tr.getTicksAtTime(at) / tr.PPQ);
+        while (Tone.getContext().rawContext.currentTime < at) await new Promise((res) => setTimeout(res, 0));
+        midiInput.liveNoteOn(36, 0.9);
+        await new Promise((res) => setTimeout(res, 120));
+        midiInput.liveNoteOff(36);
+        errors.push(beat);
+      }
+      midiInput.stopRecording();
+      await commands.transport({ action: 'stop' });
+      const reg = useStore.getState().project.regions.find((x) => x.trackId === t);
+      return { beats: errors, starts: (reg?.notes ?? []).map((n) => +(reg.start + n.start).toFixed(3)) };
+    });
+    const offs = r.starts.map((s, i) => s - r.beats[i]);
+    const worst = Math.max(...offs.map(Math.abs));
+    check(r.starts.length === 4 && worst < 0.04, `notes played on the beat are recorded on it at 92 BPM (offsets ${offs.map((x) => x.toFixed(3)).join(', ')} beats; a 16th is 0.25)`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #2: a cover of a song — its audio restyled by an engine (the OMEP mock here), as a take of it.
 tests.cover = async () => {
   const os = await import('node:os');
