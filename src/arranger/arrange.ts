@@ -139,7 +139,7 @@ export function arrange(p: Project, o: ArrangeOptions): Arrangement {
   const content = p.regions.filter((x) => x.notes.length || x.audio);
   const from = content.length ? Math.floor(Math.min(...content.map((x) => x.start)) / BAR) * BAR : 0;
   const to = content.length ? Math.ceil(Math.max(...content.map((x) => x.start + x.length)) / BAR) * BAR : BAR * 8;
-  const tracks = q.tracks.filter((t) => t.kind !== 'audio' || content.some((x) => x.trackId === t.id));
+  const tracks = q.tracks.filter((t) => (t.kind !== 'audio' && t.kind !== 'bus') || content.some((x) => x.trackId === t.id));
   const roles = new Map(tracks.map((t) => [t.id, roleOf(t, noteFacts(p, t.id))] as const));
   const material = (trackId: string, kind: SectionKind) => {
     const sec = o.keep_sections ? (p.sections ?? []).find((s) => s.kind === kind) : null;

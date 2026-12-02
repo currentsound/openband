@@ -86,7 +86,7 @@ export function writeMidi(p: Project): Uint8Array {
   const tracks = [trackChunk(conductor)];
   let nextChannel = 0;
   for (const t of p.tracks) {
-    if (t.kind === 'audio') continue;
+    if (t.kind === 'audio' || t.kind === 'bus') continue;
     let channel = 9;
     if (t.kind !== 'drums') {
       if (nextChannel === 9) nextChannel++;

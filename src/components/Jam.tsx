@@ -18,7 +18,7 @@ export function JamSection() {
   const jam = useJam();
   const tracks = useStore((s) => s.project.tracks);
   const t = useT();
-  const playable = tracks.filter((x) => x.kind !== 'audio');
+  const playable = tracks.filter((x) => x.kind !== 'audio' && x.kind !== 'bus');
   const bar = jam.last ? jam.last.startBeat / BEATS_PER_BAR + 1 : 0;
   const label =
     jam.status === 'answering' ? t('jam.answering', { bar }) : jam.status === 'thinking' ? t('jam.thinking') : jam.status === 'listening' ? t('jam.listening') : t('jam.off');

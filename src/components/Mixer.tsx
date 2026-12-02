@@ -2,7 +2,8 @@ import { useRef, type CSSProperties } from 'react';
 import { MasterChainPanel } from './MasterChain';
 import { RoleSelect } from './Pilot';
 import type { Track } from '../types';
-import { useStore } from '../store';
+import { makeTrack, useStore } from '../store';
+import { wouldLoop } from '../routing';
 import { engine } from '../audio/engine';
 import { useFrame } from '../hooks';
 import { Knob } from './Knob';
@@ -87,6 +88,70 @@ function Meter({ id }: { id: string }) {
   );
 }
 
+/** Where the strip goes (issue #16): the master or a bus — busses that would loop are left out. */
+function OutputSelect({ track }: { track: Track }) {
+  const tracks = useStore((s) => s.project.tracks);
+  const update = useTrackUpdater(track.id);
+  const t = useT();
+  const busses = tracks.filter((b) => b.kind === 'bus' && b.id !== track.id && !wouldLoop({ tracks: tracks.map((x) => (x.id === track.id ? { ...x, output: undefined } : x)) }, track.id, b.id));
+  if (!busses.length && !track.output) return null;
+  return (
+    <select className="strip-out" value={track.output ?? ''} title={t('bus.output')} onChange={(e) => update((tr) => void (e.target.value ? (tr.output = e.target.value) : delete tr.output), true)} onPointerDown={(e) => e.stopPropagation()}>
+      <option value="">{t('bus.master')}</option>
+      {busses.map((b) => (
+        <option key={b.id} value={b.id}>
+          → {b.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Sends to the returns (issue #17): one small knob per return bus. */
+function Sends({ track }: { track: Track }) {
+  const tracks = useStore((s) => s.project.tracks);
+  const update = useTrackUpdater(track.id);
+  const checkpoint = useStore((s) => s.checkpoint);
+  const returns = tracks.filter((b) => b.kind === 'bus' && b.id !== track.id && (b.busFx || track.sends?.some((x) => x.to === b.id)) && !wouldLoop({ tracks: tracks.map((x) => (x.id === track.id ? { ...x, sends: [] } : x)) }, track.id, b.id));
+  if (!returns.length) return null;
+  return (
+    <div className="strip-sends">
+      {returns.map((b) => (
+        <Knob
+          key={b.id}
+          label={b.name.slice(0, 6)}
+          size={22}
+          value={track.sends?.find((x) => x.to === b.id)?.level ?? 0}
+          color={b.color}
+          defaultValue={0}
+          onStart={checkpoint}
+          onChange={(v) =>
+            update((tr) => {
+              const rest = (tr.sends ?? []).filter((x) => x.to !== b.id);
+              const old = tr.sends?.find((x) => x.to === b.id);
+              tr.sends = v > 0 ? [...rest, { ...old, to: b.id, level: v }] : rest;
+              if (!tr.sends.length) delete tr.sends;
+            })
+          }
+          format={(v) => `${Math.round(v * 100)}%`}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** A new bus (a group) or a return with the studio reverb or echo on it. */
+export function addBus(kind: 'group' | 'reverb' | 'delay') {
+  const s = useStore.getState();
+  const name = kind === 'group' ? 'Bus' : kind === 'reverb' ? 'Reverb' : 'Echo';
+  const n = s.project.tracks.filter((x) => x.kind === 'bus' && x.name.startsWith(name)).length;
+  const track = makeTrack(s.project, 'bus', undefined, n ? `${name} ${n + 1}` : name);
+  if (kind !== 'group') Object.assign(track, { busFx: kind, color: kind === 'reverb' ? '#a78bfa' : '#22d3ee' });
+  s.commit((d) => void d.tracks.push(track));
+  s.set({ selectedTrackId: track.id });
+  return track;
+}
+
 function Strip({ track }: { track: Track }) {
   const update = useTrackUpdater(track.id);
   const checkpoint = useStore((s) => s.checkpoint);
@@ -94,11 +159,15 @@ function Strip({ track }: { track: Track }) {
   const set = useStore((s) => s.set);
   const t = useT();
   return (
-    <div className={`strip ${selected ? 'selected' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>
+    <div className={`strip ${selected ? 'selected' : ''} ${track.kind === 'bus' ? 'bus' : ''}`} style={{ '--track': track.color } as CSSProperties} onPointerDown={() => set({ selectedTrackId: track.id })}>
       <div className="strip-knobs">
         <Knob label={t('sc.pan')} size={26} value={track.pan} min={-1} max={1} bipolar defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.pan = v))} format={() => ''} />
-        <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
+        {!track.busFx && (
+          <>
+            <Knob label={t('mix.rev')} size={26} value={track.reverb} color="#a78bfa" defaultValue={0.2} onStart={checkpoint} onChange={(v) => update((t) => void (t.reverb = v))} format={() => ''} />
         <Knob label={t('sc.echo')} size={26} value={track.delay} color="#22d3ee" defaultValue={0} onStart={checkpoint} onChange={(v) => update((t) => void (t.delay = v))} format={() => ''} />
+          </>
+        )}
       </div>
       <div className="strip-tools">
         <button
@@ -111,8 +180,18 @@ function Strip({ track }: { track: Track }) {
         >
           FX
         </button>
-        <RoleSelect track={track} className="strip-role" compact />
+        {track.kind === 'bus' ? (
+          <select className="strip-role" value={track.busFx ?? ''} title={t('bus.fx')} onChange={(e) => update((tr) => void (e.target.value ? (tr.busFx = e.target.value as 'reverb' | 'delay') : delete tr.busFx), true)} onPointerDown={(e) => e.stopPropagation()}>
+            <option value="">{t('bus.group')}</option>
+            <option value="reverb">{t('bus.reverb')}</option>
+            <option value="delay">{t('bus.delay')}</option>
+          </select>
+        ) : (
+          <RoleSelect track={track} className="strip-role" compact />
+        )}
       </div>
+      <Sends track={track} />
+      <OutputSelect track={track} />
       <div className="strip-db">{faderDb(track.volume)}</div>
       <div className="strip-fader">
         <Meter id={track.id} />
@@ -153,6 +232,17 @@ export function Mixer() {
         {tracks.map((t) => (
           <Strip key={t.id} track={t} />
         ))}
+        <div className="mixer-add">
+          <button className="mini" onClick={() => addBus('group')} title={t('bus.addGroupHint')}>
+            + {t('bus.addGroup')}
+          </button>
+          <button className="mini" onClick={() => addBus('reverb')} title={t('bus.addReturnHint')}>
+            + {t('bus.addReverb')}
+          </button>
+          <button className="mini" onClick={() => addBus('delay')} title={t('bus.addReturnHint')}>
+            + {t('bus.addDelay')}
+          </button>
+        </div>
       </div>
       <ReferenceStrip />
       <LoudnessPanel />

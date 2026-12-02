@@ -6,6 +6,7 @@ import { faderToDb, sendToDb } from '../music';
 import { projectEnd, projectSampleIds } from '../store';
 import { ensureSamples } from './samples';
 import { audibleSpans } from './clipEdit';
+import { outputOf, routeOrder, sendsOf, soloOpen } from '../routing';
 import { clipBuffer, ensureClipBuffer, needsProcessing, processingOf } from './processed';
 import { createInstrument, makeImpulse, seeded } from './instruments';
 import { FxChain, normalizeFx } from './fx';
@@ -111,8 +112,9 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
   const toBeat = Math.max(fromBeat + 0.25, o.toBeat ?? Math.max(projectEnd(p), 4));
   const sampleRate = o.sampleRate ?? 44100;
   const seconds = ((toBeat - fromBeat) * 60) / p.bpm + (o.tailSeconds ?? 3);
-  const anySolo = p.tracks.some((t) => t.solo);
-  const included = (id: string, mute: boolean, solo: boolean) => (o.tracks ? o.tracks.includes(id) : !mute && !(anySolo && !solo));
+  // Solo with busses (issue #16): a soloed track is heard through its busses.
+  const open = soloOpen(p);
+  const included = (id: string, mute: boolean, _solo?: boolean) => (o.tracks ? o.tracks.includes(id) : !mute && (!open || open.has(id)));
   await ensureSamples(projectSampleIds(p));
   // Stretched / pitch-shifted clips (F23) are processed first.
   await Promise.all(p.regions.flatMap((r) => (r.audio && needsProcessing(r.audio, p.bpm) ? [ensureClipBuffer(r.audio, p.bpm)] : [])));
@@ -170,13 +172,30 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
     const delayHeard = linked ? new Tone.FeedbackDelay({ delayTime: '8n.', feedback: 0.34, wet: 1 }).connect(heard) : null;
 
     const audibleOf = audibleSpans(p.regions);
-    for (const track of p.tracks) {
+    // Busses and returns (issues #16, #17): their input, made first so tracks can route and send to it.
+    const busIns = new Map<string, Tone.Gain>();
+    for (const b of p.tracks) if (b.kind === 'bus' && included(b.id, b.mute, b.solo)) busIns.set(b.id, new Tone.Gain(1));
+    /** Where a track's channel goes: the master, its bus, or nowhere (a muted bus). A stem plays alone. */
+    const routeOf = (t: (typeof p.tracks)[number]) => {
+      const b = outputOf(p, t);
+      if (!b) return master;
+      return busIns.get(b) ?? (o.tracks ? master : null);
+    };
+    for (const track of routeOrder(p)) {
       const audible = included(track.id, track.mute, track.solo);
       if (!audible && !keySources.has(track.id)) continue;
       const inst = createInstrument(track.instrument, p.instruments?.find((c) => c.id === track.instrument), undefined, track.synthParams);
       inst.setCutoff(track.cutoff);
       const ch = new Tone.Channel({ volume: faderToDb(track.volume), pan: track.pan });
-      if (audible) ch.connect(master);
+      const dest = routeOf(track);
+      if (audible && dest) ch.connect(dest);
+      const busIn = busIns.get(track.id);
+      if (busIn) {
+        if (track.busFx) {
+          const fxNode = track.busFx === 'reverb' ? new Tone.Convolver(makeImpulse(2.8, 3.2)) : new Tone.FeedbackDelay({ delayTime: '8n.', feedback: 0.34, wet: 1 });
+          busIn.chain(fxNode, inst.output);
+        } else busIn.connect(inst.output);
+      }
       if ('ready' in inst) loading.push((inst as { ready: Promise<void> }).ready);
       const fx = new FxChain();
       // Where native plugins can't run, the track plays its render cache: effects already in it.
@@ -193,8 +212,16 @@ async function renderUncached(p: Project, o: RenderOptions): Promise<AudioBuffer
       // Polarity is part of the mix (exported); mono and dim are monitoring only and never get here.
       const pdc = new Tone.Delay({ delayTime: 0, maxDelay: MAX_PDC_SECONDS });
       if (o.tap === track.id) fx.output.chain(pdc, master);
-      else fx.output.chain(pdc, new Tone.Gain(track.polarity ? -1 : 1).connect(ch));
-      pdcById.set(track.id, { delay: pdc, audible, instrument: inst as { latency?: number } });
+      else {
+        const pol = new Tone.Gain(track.polarity ? -1 : 1).connect(ch);
+        fx.output.chain(pdc, pol);
+        if (audible)
+          for (const s of sendsOf(p, track)) {
+            const to = busIns.get(s.to);
+            if (to) (s.pre ? pol : ch).connect(new Tone.Gain(s.level).connect(to));
+          }
+      }
+      pdcById.set(track.id, { delay: pdc, audible: audible && track.kind !== 'bus', instrument: inst as { latency?: number } });
       const revSend = new Tone.Gain(dbToGain(sendToDb(track.reverb)));
       const delSend = new Tone.Gain(dbToGain(sendToDb(track.delay)) * 0.7);
       if (audible) {

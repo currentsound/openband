@@ -15,6 +15,7 @@ import type { Rehearsal } from './types';
 // Bars are 1-based (bar 1 starts at beat 0); positions inside regions are in beats.
 import { listProjects, moveProject, openProject, storeStatus } from './storage/sync';
 import { channelMap } from './midiRouting';
+import { wouldLoop } from './routing';
 import { quantizeNotes, moved as movedNotes } from './quantize';
 import type { Note, Project, Region, Track, TrackKind } from './types';
 import { markFirstExport } from './firstRun';
@@ -289,6 +290,9 @@ function summarize(p: Project, includeNotes = false) {
       reverb: t.reverb,
       delay: t.delay,
       tone: t.cutoff,
+      ...(t.output ? { output: t.output } : {}),
+      ...(t.sends?.length ? { sends: t.sends.map((s) => ({ to: s.to, level: s.level, ...(s.pre ? { pre: true } : {}) })) } : {}),
+      ...(t.busFx ? { bus_effect: t.busFx } : {}),
       ...(t.fx && (t.fx.amp.on || t.fx.eq.on || t.fx.comp.on) ? { effects: describeFx(t) } : {}),
       ...(hasAutomation(t)
         ? {
@@ -443,19 +447,34 @@ export const commands: Record<string, (args: P) => unknown> = {
     return { master_volume: st().project.masterVolume };
   },
 
-  add_track: ({ kind, instrument, name }) => {
-    const preset = instrument ? findInstrument(instrument) : undefined;
-    if (instrument && !preset) throw new Error(`Unknown instrument "${instrument}". Call list_instruments.`);
-    const k: TrackKind = preset?.kind ?? (kind === 'drums' || kind === 'audio' ? kind : 'instrument');
+  add_track: ({ kind, instrument, name, bus_effect }) => {
+    const preset = instrument && kind !== 'bus' ? findInstrument(instrument) : undefined;
+    if (instrument && kind !== 'bus' && !preset) throw new Error(`Unknown instrument "${instrument}". Call list_instruments.`);
+    const k: TrackKind = preset?.kind ?? (kind === 'drums' || kind === 'audio' || kind === 'bus' ? kind : 'instrument');
     const track = makeTrack(st().project, k, preset?.id, name);
+    // A return (issue #17): a bus with the studio's reverb or echo on it, fully wet.
+    if (k === 'bus' && (bus_effect === 'reverb' || bus_effect === 'delay')) Object.assign(track, { busFx: bus_effect, color: bus_effect === 'reverb' ? '#a78bfa' : '#22d3ee' });
     st().commit((d) => void d.tracks.push(track));
     st().set({ selectedTrackId: track.id });
     return { track_id: track.id, name: track.name, kind: track.kind, instrument: track.instrument };
   },
 
-  update_track: ({ track_id, name, instrument, volume, pan, mute, solo, reverb, delay, tone, polarity, follow_tempo }) => {
+  update_track: ({ track_id, name, instrument, volume, pan, mute, solo, reverb, delay, tone, polarity, follow_tempo, output, sends, bus_effect }) => {
     const t = requireTrack(st().project, track_id);
     if (follow_tempo !== undefined && t.kind !== 'audio') throw new Error('follow_tempo is for audio tracks');
+    // Busses, groups and returns (issues #16, #17): where the track's sound goes.
+    const p0 = st().project;
+    const busOf = (id: string) => {
+      const b = p0.tracks.find((x) => x.id === id);
+      if (!b) throw new Error(`Track "${id}" not found`);
+      if (b.kind !== 'bus') throw new Error(`"${b.name}" is not a bus: add one with add_track kind "bus"`);
+      return b;
+    };
+    const route = output === undefined || output === null || output === 'master' ? output : busOf(String(output)).id;
+    if (typeof route === 'string' && route !== 'master' && wouldLoop({ tracks: p0.tracks.map((x) => (x.id === t.id ? { ...x, output: undefined } : x)) }, t.id, route)) throw new Error('That would feed the bus into itself');
+    const newSends = sends === undefined ? undefined : (sends as { to: string; level?: number; pre?: boolean }[]).map((s) => ({ to: busOf(String(s.to)).id, level: clamp(Number(s.level ?? 0.5), 0, 1), ...(s.pre ? { pre: true } : {}) }));
+    for (const s of newSends ?? []) if (wouldLoop({ tracks: p0.tracks.map((x) => (x.id === t.id ? { ...x, sends: [] } : x)) }, t.id, s.to)) throw new Error('That would feed the bus into itself');
+    if (bus_effect !== undefined && t.kind !== 'bus') throw new Error('bus_effect is for bus tracks');
     let sync: { changed: number; unknown: number } | null = null;
     if (instrument !== undefined) {
       const preset = findInstrument(instrument);
@@ -479,6 +498,20 @@ export const commands: Record<string, (args: P) => unknown> = {
       if (polarity !== undefined) {
         if (polarity) tr.polarity = true;
         else delete tr.polarity;
+      }
+      if (route !== undefined) {
+        if (route && route !== 'master') tr.output = route;
+        else delete tr.output;
+      }
+      if (newSends !== undefined) {
+        const merged = new Map((tr.sends ?? []).map((s) => [s.to, s]));
+        for (const s of newSends) merged.set(s.to, s);
+        tr.sends = [...merged.values()].filter((s) => s.level > 0);
+        if (!tr.sends.length) delete tr.sends;
+      }
+      if (bus_effect !== undefined) {
+        if (bus_effect === 'reverb' || bus_effect === 'delay') tr.busFx = bus_effect;
+        else delete tr.busFx;
       }
       // Issue #19: sync the track's clips to the song tempo.
       if (follow_tempo !== undefined) sync = setFollowTempo(d, t.id, !!follow_tempo);
@@ -594,6 +627,14 @@ export const commands: Record<string, (args: P) => unknown> = {
     st().commit((d) => {
       d.tracks = d.tracks.filter((x) => x.id !== t.id);
       d.regions = d.regions.filter((r) => r.trackId !== t.id);
+      // What went into a deleted bus goes to the master again.
+      for (const x of d.tracks) {
+        if (x.output === t.id) delete x.output;
+        if (x.sends?.some((s) => s.to === t.id)) {
+          x.sends = x.sends.filter((s) => s.to !== t.id);
+          if (!x.sends.length) delete x.sends;
+        }
+      }
     });
     if (st().selectedTrackId === t.id) st().set({ selectedTrackId: null, selectedRegionId: null });
     return { deleted: t.id };
@@ -602,6 +643,7 @@ export const commands: Record<string, (args: P) => unknown> = {
   add_region: ({ track_id, start_bar, length_bars, name, notes }) => {
     const t = requireTrack(st().project, track_id);
     if (t.kind === 'audio') throw new Error('Audio tracks hold audio clips: use add_audio_region');
+    if (t.kind === 'bus') throw new Error('A bus holds no regions: route or send tracks to it (update_track output / sends)');
     const parsed = toNotes(notes, t.kind === 'drums');
     const region = createRegion(t.id, barToBeat(start_bar ?? 1), regionLengthFor(parsed, length_bars), name ?? t.name, parsed);
     return { region_id: region.id, start_bar: beatToBar(region.start), length_bars: region.length / BEATS_PER_BAR, note_count: parsed.length };
@@ -758,7 +800,7 @@ export const commands: Record<string, (args: P) => unknown> = {
   },
   set_track_midi_input: ({ track_id, channel, device }) => {
     const t = requireTrack(st().project, track_id);
-    if (t.kind === 'audio') throw new Error('An audio track records audio, not MIDI');
+    if (t.kind === 'audio' || t.kind === 'bus') throw new Error('An audio track records audio, not MIDI');
     const ch = channel === null || channel === undefined || channel === 0 ? null : Math.round(Number(channel));
     if (ch !== null && !(ch >= 1 && ch <= 16)) throw new Error('channel must be 1–16, or null to follow the selection');
     st().commit((d) => {

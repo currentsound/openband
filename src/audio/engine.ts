@@ -12,6 +12,7 @@ import { usesFrozen } from './freeze';
 import { getBuffer } from './samples';
 import { FxChain } from './fx';
 import { MasterChainNode, loadMasterWorklets } from './master';
+import { outputOf, sendsOf, soloOpen } from '../routing';
 import { attachMeter, detachMeter } from './meters';
 import { audibleSpans } from './clipEdit';
 import { clipBuffer, ensureClipBuffer, needsProcessing, onProcessed, pinProcessed, processingOf } from './processed';
@@ -29,6 +30,15 @@ interface TrackNode {
   polarity: Tone.Gain;
   /** Plugin delay compensation (G8): delays the track by what the slowest track's plugins add. */
   pdc: Tone.Delay;
+  /** What busses get from the tracks routed or sending to them (issues #16, #17). */
+  busIn: Tone.Gain;
+  /** A return's own effect (fully wet), between busIn and the bus's effects. */
+  busFx?: { kind: 'reverb' | 'delay'; node: Tone.ToneAudioNode };
+  isBus: boolean;
+  /** Where the channel goes now: 'master' or a bus id. */
+  route: string;
+  /** Sends to busses: bus id → its level. */
+  sends: Map<string, { gain: Tone.Gain; pre: boolean }>;
 }
 
 interface NoteEvent {
@@ -342,7 +352,9 @@ class AudioEngine {
     }
     const failed = (key: string) => !!useNativeStatus.getState()[key]?.error;
     this.frozen = new Set(p.tracks.filter((t) => usesFrozen(p, t, { desktop: !!desktopNative(), failed })).map((t) => t.id));
+    this.soloOpenSet = soloOpen(p);
     for (const track of p.tracks) this.syncTrack(track);
+    this.syncRouting(p);
     this.syncPdc();
     this.syncSidechains(p);
     this.syncParts(p);
@@ -371,7 +383,8 @@ class AudioEngine {
       instrument.output.connect(fx.input);
       const ready = (instrument as { ready?: Promise<void> }).ready;
       if (ready) void ready.then(() => this.syncPdc());
-      node = { presetId: signature, instrument, fx, fxSignature: '', channel, meter, reverbSend, delaySend, polarity, pdc };
+      const busIn = new Tone.Gain(1).connect(instrument.output);
+      node = { presetId: signature, instrument, fx, fxSignature: '', channel, meter, reverbSend, delaySend, polarity, pdc, busIn, isBus: track.kind === 'bus', route: 'master', sends: new Map() };
       this.nodes.set(track.id, node);
     } else if (node.presetId !== signature) {
       node.instrument.releaseAll();
@@ -380,6 +393,9 @@ class AudioEngine {
       node.instrument = createInstrument(track.instrument, undefined, `${track.id}:instrument`, track.synthParams);
       node.instrument.output.connect(node.fx.input);
       node.presetId = signature;
+      node.busIn.disconnect();
+      if (node.busFx) node.busFx.node.connect(node.instrument.output);
+      else node.busIn.connect(node.instrument.output);
       const ready = (node.instrument as { ready?: Promise<void> }).ready;
       if (ready) void ready.then(() => this.syncPdc());
     }
@@ -388,8 +404,12 @@ class AudioEngine {
     // Mute is a gain of its own (with polarity, after the effects): Tone.Channel's mute sets the volume
     // to −∞, which the very next volume update (fader, automation) undid — the M button did nothing live.
     // After the effects means a muted track still keys a sidechain, as in the export.
-    node.polarity.gain.rampTo((track.polarity ? -1 : 1) * (track.mute ? 0 : 1), 0.01);
-    if (ch.solo !== track.solo) ch.solo = track.solo;
+    // Solo is ours too (issue #16): a soloed track is heard through its busses, so it can't be Tone's.
+    const open = this.soloOpenSet;
+    const silent = track.mute || (open !== null && !open.has(track.id));
+    node.polarity.gain.rampTo((track.polarity ? -1 : 1) * (silent ? 0 : 1), 0.01);
+    if (ch.solo) ch.solo = false;
+    this.syncBusFx(node, track);
     this.applyMix(node, track, this.position);
     // A frozen track's audio has its effects in it already: the chain is bypassed.
     const frozen = this.frozen.has(track.id);
@@ -399,6 +419,64 @@ class AudioEngine {
       node.fx.update(frozen ? undefined : track.fx);
       // Plugins report their latency once loaded.
       void node.fx.ready.then(() => this.syncPdc());
+    }
+  }
+
+  /** Tracks heard while something is soloed (null: nothing is). */
+  private soloOpenSet: Set<string> | null = null;
+
+  /** A return's own effect (issue #17): the studio's reverb or echo, fully wet, at the bus's input. */
+  private syncBusFx(node: TrackNode, track: Track) {
+    const want = track.kind === 'bus' ? (track.busFx ?? null) : null;
+    if ((node.busFx?.kind ?? null) === want) return;
+    node.busIn.disconnect();
+    if (node.busFx) {
+      const old = node.busFx.node;
+      setTimeout(() => old.dispose(), 3000);
+      old.disconnect();
+      node.busFx = undefined;
+    }
+    if (want) {
+      const fxNode = want === 'reverb' ? new Tone.Convolver(makeImpulse(2.8, 3.2)) : new Tone.FeedbackDelay({ delayTime: '8n.', feedback: 0.34, wet: 1 });
+      node.busIn.connect(fxNode);
+      fxNode.connect(node.instrument.output);
+      node.busFx = { kind: want, node: fxNode };
+    } else node.busIn.connect(node.instrument.output);
+  }
+
+  /** Outputs and sends (issues #16, #17): each channel to the master or a bus, sends to returns. */
+  private syncRouting(p: Project) {
+    for (const t of p.tracks) {
+      const n = this.nodes.get(t.id);
+      if (!n) continue;
+      const to = outputOf(p, t) ?? 'master';
+      const target = (id: string) => (id === 'master' ? this.master : this.nodes.get(id)?.busIn);
+      if (to !== n.route || !target(n.route)) {
+        const old = target(n.route);
+        if (old) n.channel.disconnect(old);
+        n.channel.connect(target(to) ?? this.master);
+        n.route = target(to) ? to : 'master';
+      }
+      const want = new Map(sendsOf(p, t).map((s) => [s.to, s]));
+      for (const [id, s] of n.sends) {
+        const w = want.get(id);
+        if (!w || !!w.pre !== s.pre || !this.nodes.get(id)) {
+          s.gain.dispose();
+          n.sends.delete(id);
+        }
+      }
+      for (const [id, w] of want) {
+        const bus = this.nodes.get(id);
+        if (!bus) continue;
+        let s = n.sends.get(id);
+        if (!s) {
+          s = { gain: new Tone.Gain(0).connect(bus.busIn), pre: !!w.pre };
+          // Pre-fader: after the effects, mute and polarity, before the fader and pan.
+          (w.pre ? n.polarity : n.channel).connect(s.gain);
+          n.sends.set(id, s);
+        }
+        s.gain.gain.rampTo(w.level, 0.03);
+      }
     }
   }
 
@@ -421,11 +499,13 @@ class AudioEngine {
   syncPdc() {
     const sr = Tone.getContext().sampleRate;
     // A track is as late as its instrument (a native one, behind the bridge) plus its effects.
-    const lat = new Map([...this.nodes].map(([id, n]) => [id, this.pdcEnabled ? n.fx.latency + ((n.instrument as { latency?: number }).latency ?? 0) : 0]));
+    // Busses get their sources already lined up: they are not delayed again (their own plugins' latency
+    // is not compensated).
+    const lat = new Map([...this.nodes].filter(([, n]) => !n.isBus).map(([id, n]) => [id, this.pdcEnabled ? n.fx.latency + ((n.instrument as { latency?: number }).latency ?? 0) : 0]));
     const max = Math.min(MAX_PDC_SECONDS * sr, Math.max(0, ...lat.values()));
     this.pdcLatency = max;
     for (const [id, n] of this.nodes) {
-      const d = (max - (lat.get(id) ?? 0)) / sr;
+      const d = n.isBus ? 0 : (max - (lat.get(id) ?? 0)) / sr;
       if (Math.abs(Number(n.pdc.delayTime.value) - d) > 1e-9) n.pdc.delayTime.setValueAtTime(d, Tone.now());
     }
   }
@@ -629,6 +709,9 @@ class AudioEngine {
     n.delaySend.dispose();
     n.polarity.dispose();
     n.pdc.dispose();
+    n.busIn.dispose();
+    n.busFx?.node.dispose();
+    for (const s of n.sends.values()) s.gain.dispose();
   }
 }
 

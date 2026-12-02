@@ -83,7 +83,15 @@ interface TrackInfo {
   channel: Element | null;
   name: string;
   path: string[];
+  /** Busses (issues #16, #17): a folder with a channel of its own is a group; an effect channel a return. */
+  bus?: 'group' | 'return';
+  /** The channel id of the group the track sits in. */
+  parent?: string;
 }
+
+const STUDIO_RETURNS: Record<string, 'reverb' | 'delay'> = { reverb_ch: 'reverb', delay_ch: 'delay' };
+const REVERB_NAME = /reverb|verb|room|hall|plate|chamber|space|riverbero/i;
+const DELAY_NAME = /delay|echo|eco\b|tape|ping/i;
 
 const NATIVE_FORMAT: Record<string, 'vst3' | 'clap' | 'au'> = { Vst3Plugin: 'vst3', ClapPlugin: 'clap', AuPlugin: 'au' };
 
@@ -172,7 +180,7 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
   const infos: TrackInfo[] = [];
   const returns = new Map<string, string>(); // channel id → name
   let masterChannel: Element | null = null;
-  const walk = (el: Element, path: string[]) => {
+  const walk = (el: Element, path: string[], parent?: string) => {
     if (el.tagName === 'Channel') {
       if (attr(el, 'role') === 'master') masterChannel = el;
       return;
@@ -182,13 +190,22 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
     const name = attr(el, 'name') ?? 'Track';
     const role = attr(ch, 'role');
     const children = kids(el, 'Track');
+    let inner = parent;
     if (role === 'master') masterChannel = ch;
-    else if (role === 'effect') returns.set(attr(ch, 'id') ?? '', name);
-    else if (children.length) {
-      report.items.push({ code: 'group', detail: name });
-      if (ch && kids(kid(ch, 'Devices')).length) report.items.push({ code: 'plugin', track: name, detail: kids(kid(ch, 'Devices')).map((d) => attr(d, 'deviceName') ?? d.tagName).join(', ') });
-    } else infos.push({ el, channel: ch, name, path });
-    for (const c of children) walk(c, [...path, name]);
+    // OpenBand's own reverb and echo returns (what its Reverb and Echo knobs send to): the knobs again.
+    else if (role === 'effect' && STUDIO_RETURNS[attr(ch, 'id') ?? '']) returns.set(attr(ch, 'id') ?? '', name);
+    else if (role === 'submix' && !children.length) infos.push({ el, channel: ch, name, path, bus: 'group', parent });
+    else if (role === 'effect') {
+      returns.set(attr(ch, 'id') ?? '', name);
+      infos.push({ el, channel: ch, name, path, bus: 'return', parent });
+    } else if (children.length) {
+      // A folder with a channel (a submix) is a group bus; one without is only a folder, flattened.
+      if (ch) {
+        infos.push({ el, channel: ch, name, path, bus: 'group', parent });
+        inner = attr(ch, 'id') ?? parent;
+      } else report.items.push({ code: 'group', detail: name });
+    } else infos.push({ el, channel: ch, name, path, parent });
+    for (const c of children) walk(c, [...path, name], inner);
   };
   for (const el of kids(structure)) walk(el, []);
   if (masterChannel) p.masterVolume = volumeToFader(kid(masterChannel, 'Volume'));
@@ -196,6 +213,8 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
   // Parameter id → (track, which) for automation targets.
   const params = new Map<string, { trackId: string; param: 'volume' | 'pan' | 'mute' | 'other'; unit: string | null; name: string }>();
   const trackIdOf = new Map<string, string>(); // XML track id → OpenBand id
+  /** Outputs and sends, set once every bus exists. */
+  const routing: { t: Track; dest: string | null; parent?: string; sends: { to: string; level: number; pre: boolean; name: string }[] }[] = [];
 
   for (const info of infos) {
     const ch = info.channel;
@@ -205,8 +224,8 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
     const isAudio = content.includes('audio') && !content.includes('notes');
     const instText = `${info.name} ${attr(instrument, 'deviceName') ?? ''} ${attr(instrument, 'name') ?? ''}`;
     const drums = !isAudio && DRUMS.test(instText);
-    const kind = isAudio ? 'audio' : drums ? 'drums' : 'instrument';
-    const preset = kind === 'audio' ? undefined : presetFor(instText, drums);
+    const kind = info.bus ? 'bus' : isAudio ? 'audio' : drums ? 'drums' : 'instrument';
+    const preset = kind === 'audio' || kind === 'bus' ? undefined : presetFor(instText, drums);
     const t: Track = makeTrack(p, kind, preset, info.name);
     const color = attr(info.el, 'color');
     if (color && /^#[0-9a-f]{6}$/i.test(color)) t.color = color;
@@ -214,7 +233,15 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
     t.pan = panOf(kid(ch, 'Pan'));
     t.mute = bool(kid(ch, 'Mute'), 'value') ?? false;
     t.solo = bool(ch, 'solo') ?? false;
-    const nativeInst = instrument && kind !== 'audio' ? installedDevice(instrument, files, installed) : null;
+    // A return's effect: the studio reverb or echo, from its name or its devices'.
+    const fxText = `${info.name} ${devices.map((d) => `${attr(d, 'deviceName') ?? ''} ${attr(d, 'name') ?? ''}`).join(' ')}`;
+    if (info.bus === 'return') {
+      t.busFx = DELAY_NAME.test(info.name) ? 'delay' : REVERB_NAME.test(info.name) ? 'reverb' : DELAY_NAME.test(fxText) ? 'delay' : 'reverb';
+      t.reverb = 0;
+      t.delay = 0;
+    }
+    if (info.bus) t.color = info.bus === 'return' ? (t.busFx === 'delay' ? '#22d3ee' : '#a78bfa') : '#94a3b8';
+    const nativeInst = instrument && kind !== 'audio' && kind !== 'bus' ? installedDevice(instrument, files, installed) : null;
     if (nativeInst) {
       const inst: CustomInstrument = { id: uid('nat'), name: nativeInst.info.name, kind: 'instrument', source: 'native', zones: [], attack: 0, release: 0, format: nativeInst.info.format, native: nativeInst.native };
       p.instruments = [...(p.instruments ?? []), inst];
@@ -226,15 +253,15 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
     else if (instrument && attr(instrument, 'deviceVendor') !== 'OpenBand') {
       report.items.push({ code: 'instrument_replaced', track: info.name, detail: `${attr(instrument, 'deviceName')} (${FORMAT[instrument.tagName] ?? instrument.tagName}) → ${PRESETS.find((x) => x.id === preset)?.name ?? preset}` });
     }
-    // Sends: the biggest one to a return track becomes the reverb send, a second one the echo.
+    // Sends go to the return busses (issue #17), set below once every bus exists.
     const sends = kids(kid(ch, 'Sends'), 'Send')
-      .map((s) => ({ to: attr(s, 'destination') ?? '', level: sendLevel(kid(s, 'Volume')), name: returns.get(attr(s, 'destination') ?? '') ?? attr(s, 'name') ?? 'send' }))
+      .map((s) => ({ to: attr(s, 'destination') ?? '', level: +sendLevel(kid(s, 'Volume')).toFixed(3), pre: attr(s, 'type') === 'pre', name: returns.get(attr(s, 'destination') ?? '') ?? attr(s, 'name') ?? 'send' }))
       .sort((a, b) => b.level - a.level);
-    t.reverb = sends[0] ? +sends[0].level.toFixed(3) : 0;
-    t.delay = sends[1] ? +sends[1].level.toFixed(3) : 0;
-    const isOurs = sends.every((s) => /reverb|echo|delay/i.test(s.name));
-    if (sends.length && !isOurs) report.items.push({ code: 'send', track: info.name, detail: `${sends.map((s) => s.name).join(', ')} → ${sends.length > 1 ? 'reverb and echo' : 'reverb'}` });
-    if (sends.length > 2) report.items.push({ code: 'send', track: info.name, detail: `${sends.length - 2} more send(s) dropped` });
+    if (!info.bus) {
+      t.reverb = 0;
+      t.delay = 0;
+    }
+    routing.push({ t, dest: attr(ch, 'destination'), parent: info.parent, sends });
     // Built-in EQ and compressor → OpenBand's; any other device is reported.
     const fx: TrackFx = defaultFx();
     let fxUsed = false;
@@ -273,6 +300,11 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
         continue;
       }
       if (attr(d, 'deviceVendor') === 'OpenBand') continue;
+      // The return's reverb or delay plugin is played by the studio's own (busFx).
+      if (info.bus === 'return' && (REVERB_NAME.test(`${attr(d, 'deviceName')} ${attr(d, 'name')}`) || DELAY_NAME.test(`${attr(d, 'deviceName')} ${attr(d, 'name')}`)) && !installedDevice(d, files, installed)) {
+        report.items.push({ code: 'plugin', track: info.name, detail: `${attr(d, 'deviceName') ?? attr(d, 'name') ?? d.tagName} (${FORMAT[d.tagName] ?? d.tagName}) → the studio ${t.busFx === 'delay' ? 'echo' : 'reverb'}` });
+        continue;
+      }
       const nat = installedDevice(d, files, installed);
       if (nat) {
         const slot: PluginSlot = { id: uid('fx'), url: '', name: nat.info.name, on: bool(kid(d, 'Enabled'), 'value') ?? true, format: nat.info.format, native: nat.native };
@@ -298,6 +330,32 @@ export function dawprojectToProject(zip: Uint8Array, installed: NativePluginInfo
       const id = attr(prm, 'id');
       if (id) params.set(id, { trackId: t.id, param: 'other', unit: attr(prm, 'unit'), name: `${attr(d, 'deviceName') ?? d.tagName} · ${attr(prm, 'name') ?? id}` });
     }
+  }
+
+  // ---- routing (issues #16, #17): outputs to group busses, sends to returns
+  const busOf = (channelId: string | null | undefined) => {
+    const id = channelId ? trackIdOf.get(channelId) : undefined;
+    return id && p.tracks.find((x) => x.id === id && x.kind === 'bus') ? id : undefined;
+  };
+  for (const r of routing) {
+    const out = busOf(r.dest) ?? (r.dest && r.dest !== attr(masterChannel, 'id') && r.dest !== 'master' ? undefined : busOf(r.parent));
+    if (out && out !== r.t.id) r.t.output = out;
+    const merged = new Map<string, { to: string; level: number; pre?: boolean }>();
+    for (const s of r.sends) {
+      const studio = STUDIO_RETURNS[s.to];
+      if (studio) {
+        r.t[studio] = Math.max(r.t[studio], s.level);
+        continue;
+      }
+      const to = busOf(s.to);
+      if (!to || to === r.t.id || s.level <= 0) {
+        if (!to) report.items.push({ code: 'send', track: r.t.name, detail: `${s.name}: no return to send to` });
+        continue;
+      }
+      // Two sends to one return: the louder one.
+      if ((merged.get(to)?.level ?? 0) < s.level) merged.set(to, { to, level: s.level, ...(s.pre ? { pre: true } : {}) });
+    }
+    if (merged.size) r.t.sends = [...merged.values()];
   }
 
   // ---- arrangement

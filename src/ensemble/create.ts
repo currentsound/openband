@@ -222,7 +222,7 @@ function placeNotes(made: Made[], capability: Capability, scp: Scp, a: CreateArg
       st().commit((d) => void d.tracks.push(t));
     }
   }
-  if (track.kind === 'audio') throw new Error('Notes go on an instrument or drum track; this is an audio track');
+  if (track.kind === 'audio' || track.kind === 'bus') throw new Error('Notes go on an instrument or drum track; this is an audio track');
   const start = (s.fromBar - 1) * BEATS_PER_BAR;
   const length = s.bars * BEATS_PER_BAR;
   const conformed = made.map((m) => ({ m, ...conformNotes(m.contribution, scp, { drums }) }));

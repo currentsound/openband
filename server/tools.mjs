@@ -85,13 +85,14 @@ tool('set_tempo', 'Set the tempo in BPM.', { bpm: z.number().min(40).max(240) })
 tool('set_key', 'Set the song key shown in the display (e.g. "Am", "Eb"). transpose_audio=true also pitch-shifts every audio clip by the interval between the two keys (the short way).', { key: z.string(), transpose_audio: z.boolean().optional() });
 tool('set_master_volume', 'Set the master output volume 0..1 (0.8 = unity).', { volume: z.number().min(0).max(1) });
 
-tool('add_track', 'Add a track. Give an instrument id (preset or imported, see list_instruments) or just a kind ("audio" for audio clips). Returns track_id.', {
-  kind: z.enum(['instrument', 'drums', 'audio']).optional(),
+tool('add_track', 'Add a track. Give an instrument id (preset or imported, see list_instruments) or just a kind ("audio" for audio clips). kind "bus": a group or a return — it holds no regions; other tracks go to it with update_track output (a group: one fader, effects and mute for all the guitars) or send to it with update_track sends (a return: bus_effect "reverb" or "delay" puts the studio reverb or echo on it, fully wet, shared by every track that sends). Returns track_id.', {
+  kind: z.enum(['instrument', 'drums', 'audio', 'bus']).optional(),
   instrument: z.string().optional(),
   name: z.string().optional(),
+  bus_effect: z.enum(['reverb', 'delay']).optional().describe('kind "bus": make it a reverb or echo return'),
 });
 
-tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too). follow_tempo (audio tracks): its clips follow the song tempo from the tempo they were recorded or made at — a DJ\'s sync: record at 120, change to 130, and the takes play at 130 — or false to play at their own speed again.', {
+tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too). output / sends: route into a group bus or send to a return bus (kind "bus"); loops are refused. follow_tempo (audio tracks): its clips follow the song tempo from the tempo they were recorded or made at — a DJ\'s sync: record at 120, change to 130, and the takes play at 130 — or false to play at their own speed again.', {
   track_id: z.string(),
   name: z.string().optional(),
   instrument: z.string().optional(),
@@ -104,6 +105,9 @@ tool('update_track', 'Change a track: name, instrument preset (same kind), volum
   tone: z.number().min(0).max(1).optional(),
   polarity: z.boolean().optional().describe('Invert the polarity (phase) of the track'),
   follow_tempo: z.boolean().optional(),
+  output: z.string().nullable().optional().describe('A bus track id the track plays into (a group), or "master" / null for the master'),
+  sends: z.array(z.object({ to: z.string().describe('A bus track id (a return)'), level: z.number().min(0).max(1).describe('0 removes the send'), pre: z.boolean().optional().describe('Before the fader') })).optional().describe('Sends to return busses; each one is set, the others stay'),
+  bus_effect: z.enum(['reverb', 'delay', 'none']).optional().describe('Bus tracks: the effect of a return, fully wet'),
 });
 
 tool(

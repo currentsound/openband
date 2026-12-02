@@ -14,7 +14,7 @@ export interface MidiSource {
 }
 
 export function routeMidi(tracks: Pick<Track, 'id' | 'kind' | 'midiIn'>[], selected: string | null | undefined, src: MidiSource): string[] {
-  const claimed = tracks.filter((t) => t.id !== src.exclude && t.kind !== 'audio' && t.midiIn && t.midiIn.channel === src.channel && (!t.midiIn.device || t.midiIn.device === src.device)).map((t) => t.id);
+  const claimed = tracks.filter((t) => t.id !== src.exclude && t.kind !== 'audio' && t.kind !== 'bus' && t.midiIn && t.midiIn.channel === src.channel && (!t.midiIn.device || t.midiIn.device === src.device)).map((t) => t.id);
   if (claimed.length || src.fallback === false) return claimed;
   // The selected track takes the rest — unless it listens to a channel of its own.
   const sel = tracks.find((t) => t.id === selected) ?? tracks[0];
@@ -25,7 +25,7 @@ export function routeMidi(tracks: Pick<Track, 'id' | 'kind' | 'midiIn'>[], selec
 export function channelMap(tracks: Pick<Track, 'id' | 'kind'>[], device?: string): Record<string, { channel: number; device?: string }> {
   const out: Record<string, { channel: number; device?: string }> = {};
   tracks
-    .filter((t) => t.kind !== 'audio')
+    .filter((t) => t.kind !== 'audio' && t.kind !== 'bus')
     .slice(0, 16)
     .forEach((t, i) => (out[t.id] = { channel: i + 1, ...(device ? { device } : {}) }));
   return out;

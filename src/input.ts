@@ -49,7 +49,7 @@ export async function startRecording() {
   const s = st();
   let track = getTrack(s.project, s.selectedTrackId);
   // MIDI can't be recorded onto an audio track: record into a new instrument track instead.
-  if (!track || track.kind === 'audio') {
+  if (!track || track.kind === 'audio' || track.kind === 'bus') {
     track = makeTrack(s.project, 'instrument');
     const t = track;
     s.commit((d) => void d.tracks.push(t));

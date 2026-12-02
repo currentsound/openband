@@ -40,7 +40,7 @@ export const PRESETS: InstrumentPreset[] = [
 
 export const presetById = (id: string) => PRESETS.find((p) => p.id === id);
 export const AUDIO_INPUT = 'audio-input';
-export const defaultPreset = (kind: TrackKind) => (kind === 'drums' ? 'kit-studio' : kind === 'audio' ? AUDIO_INPUT : 'felt-piano');
+export const defaultPreset = (kind: TrackKind) => (kind === 'drums' ? 'kit-studio' : kind === 'audio' || kind === 'bus' ? AUDIO_INPUT : 'felt-piano');
 
 // Imported instruments live in the project; the store keeps this registry in sync.
 const customs = new Map<string, CustomInstrument>();

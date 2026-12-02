@@ -89,7 +89,7 @@ export interface Context {
 const songNotes = (p: Project, filter: (t: Track) => boolean): HNote[] =>
   p.regions.flatMap((r) => {
     const t = p.tracks.find((x) => x.id === r.trackId);
-    return t && t.kind !== 'drums' && t.kind !== 'audio' && filter(t) ? r.notes.map((n) => ({ pitch: n.pitch, start: r.start + n.start, duration: n.duration, velocity: n.velocity })) : [];
+    return t && t.kind !== 'drums' && t.kind !== 'audio' && t.kind !== 'bus' && filter(t) ? r.notes.map((n) => ({ pitch: n.pitch, start: r.start + n.start, duration: n.duration, velocity: n.velocity })) : [];
   });
 
 function roleOf(t: Track): Context['role'] {

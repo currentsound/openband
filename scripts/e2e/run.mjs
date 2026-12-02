@@ -2024,6 +2024,98 @@ tests.manyStretched = async () => {
   }
 };
 
+// Issues #16 and #17: a group bus (its fader and mute act on what goes into it, solo goes through it) and
+// a reverb return (sends to it), the same live and in the export.
+tests.busses = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const r = await p.evaluate(async () => {
+      const { commands, samples, engine, renderBuffer, useStore } = window.openband;
+      await commands.new_project({ name: 'Busses', bpm: 120, key: 'C' });
+      await commands.transport({ action: 'stop' });
+      const sr = 44100, n = sr;
+      const dv = new DataView(new ArrayBuffer(44 + n * 2));
+      const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, 8000 * Math.sin((2 * Math.PI * 330 * i) / sr), true);
+      const info = await samples.importSample(dv.buffer, 'tone.wav');
+      const other = (await commands.add_track({ kind: 'audio', name: 'Other' })).track_id;
+      const gtr = (await commands.add_track({ kind: 'audio', name: 'Gtr' })).track_id;
+      await commands.add_audio_region({ sample_id: info.id, track_id: gtr, start_bar: 1, length_bars: 0.5 });
+      const bus = (await commands.add_track({ kind: 'bus', name: 'Guitars' })).track_id;
+      const verb = (await commands.add_track({ kind: 'bus', name: 'Hall', bus_effect: 'reverb' })).track_id;
+      for (const id of [gtr, other, bus]) await commands.update_track({ track_id: id, reverb: 0, delay: 0 });
+      await commands.update_track({ track_id: gtr, output: bus });
+      const rms = (x, from, to) => {
+        let e = 0;
+        const rate = x.rate ?? sr;
+        const a = Math.floor(from * rate), z = Math.min(x.length, Math.floor(to * rate));
+        for (let i = a; i < z; i++) e += x[i] * x[i];
+        return 20 * Math.log10(Math.sqrt(e / Math.max(1, z - a)) + 1e-9);
+      };
+      const render = async () => (await renderBuffer(useStore.getState().project, { sampleRate: sr, tailSeconds: 2 })).getChannelData(0);
+      const live = async () => {
+        await new Promise((res) => setTimeout(res, 300));
+        engine.position = 0;
+        const cap = engine.captureMaster(2.5);
+        await engine.play();
+        const got = await cap;
+        engine.stop();
+        // The capture starts a little before the transport: from the song's start on, at the context's rate.
+        const x = got.channels[0];
+        const at = Math.max(0, x.findIndex((v) => Math.abs(v) > 0.003));
+        const y = x.subarray(at);
+        y.rate = got.sampleRate;
+        return y;
+      };
+      const out = {};
+      out.exportBus = rms(await render(), 0.1, 0.9);
+      out.liveBus = rms(await live(), 0.2, 0.8);
+      await commands.update_track({ track_id: bus, volume: 0.4 });
+      out.exportHalf = rms(await render(), 0.1, 0.9);
+      out.liveHalf = rms(await live(), 0.2, 0.8);
+      await commands.update_track({ track_id: bus, volume: 0.8, mute: true });
+      out.exportMuted = rms(await render(), 0.1, 0.9);
+      out.liveMuted = rms(await live(), 0.2, 0.8);
+      // Solo the guitar: heard through its (open) bus, the other track is silenced.
+      await commands.update_track({ track_id: bus, mute: false });
+      await commands.update_track({ track_id: gtr, solo: true });
+      out.exportSolo = rms(await render(), 0.1, 0.9);
+      out.liveSolo = rms(await live(), 0.2, 0.8);
+      await commands.update_track({ track_id: gtr, solo: false });
+      // A reverb return: after the tone stops (1 s), its tail is there only with the send.
+      out.exportDryTail = rms(await render(), 1.3, 2.2);
+      await commands.update_track({ track_id: gtr, sends: [{ to: verb, level: 0.8 }] });
+      out.exportWetTail = rms(await render(), 1.3, 2.2);
+      out.liveWetTail = rms(await live(), 1.3, 2.2);
+      await commands.update_track({ track_id: verb, mute: true });
+      out.exportReturnMuted = rms(await render(), 1.3, 2.2);
+      useStore.getState().set({ bottom: 'mixer' });
+      await new Promise((res) => setTimeout(res, 300));
+      out.mixerStrips = document.querySelectorAll('.strip.bus').length;
+      out.outputs = document.querySelectorAll('.strip-out').length;
+      out.sendKnobs = document.querySelectorAll('.strip-sends').length;
+      return out;
+    });
+    check(r.exportBus > -30 && Math.abs(r.liveBus - r.exportBus) < 2, `a track routed to a bus is heard: export ${r.exportBus.toFixed(1)} dB, live ${r.liveBus.toFixed(1)} dB`);
+    check(Math.abs(r.exportBus - r.exportHalf - 6) < 1 && Math.abs(r.liveBus - r.liveHalf - 6) < 1.5, `the bus fader moves it: −6 dB → export ${(r.exportHalf - r.exportBus).toFixed(1)} dB, live ${(r.liveHalf - r.liveBus).toFixed(1)} dB`);
+    check(r.exportMuted < -80 && r.liveMuted < -80, `muting the bus silences it: export ${r.exportMuted.toFixed(0)} dB, live ${r.liveMuted.toFixed(0)} dB`);
+    check(Math.abs(r.exportSolo - r.exportBus) < 0.5 && Math.abs(r.liveSolo - r.liveBus) < 1.5, `soloing the track keeps its bus open: export ${r.exportSolo.toFixed(1)} dB, live ${r.liveSolo.toFixed(1)} dB`);
+    check(r.exportWetTail - r.exportDryTail > 30 && r.liveWetTail > r.exportDryTail + 30, `a send to the reverb return leaves a tail: ${r.exportDryTail.toFixed(0)} dB dry → ${r.exportWetTail.toFixed(0)} dB (live ${r.liveWetTail.toFixed(0)} dB)`);
+    check(r.exportReturnMuted < r.exportWetTail - 30, `muting the return removes it: ${r.exportReturnMuted.toFixed(0)} dB`);
+    check(r.mixerStrips === 2 && r.outputs >= 3 && r.sendKnobs >= 3, `the mixer shows both busses (${r.mixerStrips}), an output for ${r.outputs} strips and sends on ${r.sendKnobs}`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #15: the studio runs at the sample rate picked in Audio & MIDI, and decodes imports at it.
 tests.sampleRate = async () => {
   const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });

@@ -6567,3 +6567,36 @@ div.ca-steps {
     filter: brightness(1.25);
   }
 }
+
+/* Busses and returns (issues #16, #17) */
+.strip.bus {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--track) 14%, transparent), transparent 40%), var(--panel-2, var(--panel));
+}
+.strip-out {
+  width: 100%;
+  background: var(--panel-3);
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--text-dim, var(--text));
+  font-size: 10px;
+  padding: 2px 3px;
+}
+.strip-sends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  justify-content: center;
+  width: 100%;
+}
+.mixer-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+  padding: 0 8px;
+  flex: none;
+}
+.th-bus {
+  font-size: 15px;
+  line-height: 1;
+}

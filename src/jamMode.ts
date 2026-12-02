@@ -56,7 +56,7 @@ export function playPhrase(trackId: string, notes: JamAnswer['notes'], at?: JamW
   const p = st().project;
   const track = getTrack(p, trackId);
   if (!track) throw new Error(`Track "${trackId}" not found`);
-  if (track.kind === 'audio') throw new Error('Answers are notes: use an instrument or drum track');
+  if (track.kind === 'audio' || track.kind === 'bus') throw new Error('Answers are notes: use an instrument or drum track');
   if (!notes.length) throw new Error('No notes to play');
   // The AI's answer replaces OpenBand's instant one if that hasn't started yet.
   const prev = useJam.getState().last;
@@ -116,7 +116,7 @@ export const dismissAnswer = () => useJam.setState({ last: null });
  */
 export function localAnswer(p: Project, trackId: string, phrase: { start_bar: number; notes: JamAnswer['notes'] }, seed = 1): JamAnswer['notes'] | null {
   const track = getTrack(p, trackId);
-  if (!track || track.kind === 'audio' || !phrase.notes.length) return null;
+  if (!track || track.kind === 'audio' || track.kind === 'bus' || !phrase.notes.length) return null;
   const q = structuredClone(p);
   const start = (phrase.start_bar - 1) * BEATS_PER_BAR;
   const length = phraseLength(phrase.notes);

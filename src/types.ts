@@ -4,7 +4,8 @@ import type { SongTest, TestRun } from './tests/types';
 // Core data model. All musical times are expressed in beats (quarter notes).
 // The project is 4/4: one bar = 4 beats.
 
-export type TrackKind = 'instrument' | 'drums' | 'audio';
+/** 'bus' (issues #16, #17): a group or a return — no regions; other tracks route or send into it. */
+export type TrackKind = 'instrument' | 'drums' | 'audio' | 'bus';
 
 export interface Note {
   id: string;
@@ -136,6 +137,18 @@ export interface Track {
    * plugins can't run (the browser, a computer without them). hash: of what it was made from.
    */
   frozen?: { sampleId: string; hash: string; plugins: string[]; seconds: number };
+  /** Where the track's channel goes (issue #16): a bus track's id; missing = the master. */
+  output?: string;
+  /** Sends to bus tracks used as returns (issue #17), after the fader (pre: before it), level 0..1. */
+  sends?: TrackSend[];
+  /** A bus's own effect, fully wet (a return, issue #17): the studio's reverb or echo. */
+  busFx?: 'reverb' | 'delay';
+}
+
+export interface TrackSend {
+  to: string;
+  level: number;
+  pre?: boolean;
 }
 
 export type MixRole = 'kick' | 'drums' | 'bass' | 'harmony' | 'lead' | 'vocal' | 'texture' | 'fx';

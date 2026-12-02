@@ -37,7 +37,7 @@ describe('in-browser agent', () => {
     expect(names).not.toContain('wait_for_event');
     expect(names).not.toContain('begin_change');
     const addTrack = agentTools().find((t) => t.def.name === 'add_track')!;
-    expect(addTrack.jsonSchema).toMatchObject({ type: 'object', properties: { kind: { enum: ['instrument', 'drums', 'audio'] } } });
+    expect(addTrack.jsonSchema).toMatchObject({ type: 'object', properties: { kind: { enum: ['instrument', 'drums', 'audio', 'bus'] } } });
     expect(validateInput('set_tempo', { bpm: 'fast' })).toMatchObject({ ok: false });
     expect(validateInput('set_tempo', { bpm: 90 })).toMatchObject({ ok: true });
   });

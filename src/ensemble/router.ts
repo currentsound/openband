@@ -118,7 +118,7 @@ export function route(req: RouteRequest, engines: EngineInfo[], policy: Policy =
  * Which capability a request is, when the caller doesn't say: the target track and the words decide.
  * (The conductor can always name one; E2 adds `transform` and the rest of the catalog.)
  */
-export function inferCapability(o: { capability?: string; trackKind?: 'instrument' | 'drums' | 'audio'; text?: string }): Capability {
+export function inferCapability(o: { capability?: string; trackKind?: 'instrument' | 'drums' | 'audio' | 'bus'; text?: string }): Capability {
   if (o.capability) return o.capability as Capability;
   const t = (o.text ?? '').toLowerCase();
   if (/\b(sing|canta|cantat|vocal|voce)\b/.test(t)) return 'voice.sing';

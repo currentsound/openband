@@ -29,21 +29,23 @@ export function emptyProject(name = t('name.untitled'), bpm = 110): Project {
   };
 }
 
+const BUS_COLOR = '#94a3b8';
+
 export function makeTrack(project: Project, kind: TrackKind, instrument?: string, name?: string): Track {
   const found = findInstrument(instrument ?? '');
   const preset = found && found.kind === kind ? found : findInstrument(defaultPreset(kind))!;
   const melodicCount = project.tracks.filter((t) => t.kind === 'instrument').length;
   return {
     id: uid('trk'),
-    name: name ?? preset.name,
+    name: name ?? (kind === 'bus' ? 'Bus' : preset.name),
     kind,
     instrument: preset.id,
-    color: kind === 'drums' ? DRUM_COLOR : kind === 'audio' ? AUDIO_COLOR : TRACK_COLORS[melodicCount % TRACK_COLORS.length],
+    color: kind === 'drums' ? DRUM_COLOR : kind === 'audio' ? AUDIO_COLOR : kind === 'bus' ? BUS_COLOR : TRACK_COLORS[melodicCount % TRACK_COLORS.length],
     volume: 0.8,
     pan: 0,
     mute: false,
     solo: false,
-    reverb: kind === 'drums' ? 0.08 : kind === 'audio' ? 0.05 : 0.22,
+    reverb: kind === 'drums' ? 0.08 : kind === 'audio' ? 0.05 : kind === 'bus' ? 0 : 0.22,
     delay: 0,
     cutoff: preset.cutoff,
   };

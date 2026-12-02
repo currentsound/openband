@@ -298,6 +298,7 @@ const TrackRow = memo(function TrackRow({ track, regions }: { track: Track; regi
   const onLaneDoubleClick = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return;
     const beat = beatAt(e.currentTarget, e.clientX);
+    if (track.kind === 'bus') return;
     if (track.kind === 'audio') return void importAudioFlow({ trackId: track.id, startBeat: beat });
     const region: Region = { id: uid('rgn'), trackId: track.id, name: track.name, start: beat, length: BEATS_PER_BAR * (track.kind === 'drums' ? 1 : 2), notes: [] };
     commit((d) => void d.regions.push(region));
@@ -325,7 +326,7 @@ const TrackRow = memo(function TrackRow({ track, regions }: { track: Track; regi
           e.stopPropagation();
           void handleDroppedFiles([...e.dataTransfer.files], { trackId: track.id, startBeat: beatAt(e.currentTarget, e.clientX) });
         }}
-        title={track.kind === 'audio' ? t('arr.audioLaneHint') : t('arr.laneHint')}
+        title={track.kind === 'bus' ? t('bus.laneHint') : track.kind === 'audio' ? t('arr.audioLaneHint') : t('arr.laneHint')}
       >
         {regions.map((r) => (
           <RegionView key={r.id} region={r} track={track} />
@@ -351,7 +352,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
   return (
     <div className={`track-header ${selected ? 'selected' : ''}`} onPointerDown={() => set({ selectedTrackId: track.id })}>
       <div className="th-color" />
-      <div className="th-icon">{track.kind === 'drums' ? <I.DrumIcon /> : track.kind === 'audio' ? <I.Wave /> : <I.KeysIcon />}</div>
+      <div className="th-icon">{track.kind === 'drums' ? <I.DrumIcon /> : track.kind === 'audio' ? <I.Wave /> : track.kind === 'bus' ? <span className="th-bus">⇶</span> : <I.KeysIcon />}</div>
       <div className="th-main">
         {renaming ? (
           <input
@@ -371,7 +372,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
           </div>
         )}
         <div className="th-sub">
-          {track.kind === 'audio' ? t('audio.track') : findInstrument(track.instrument)?.name}
+          {track.kind === 'bus' ? (track.busFx ? t(`bus.${track.busFx}`) : t('bus.track')) : track.kind === 'audio' ? t('audio.track') : findInstrument(track.instrument)?.name}
           <FrozenBadge track={track} />
         </div>
         <input
@@ -407,7 +408,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
         </button>
         {track.kind === 'audio' && <ArmButton trackId={track.id} />}
         {track.kind === 'audio' && <SyncButton trackId={track.id} />}
-        <button
+        {track.kind !== 'bus' && <button
           className="ms gen"
           onClick={() => {
             // Generate for this track: any engine — on this computer, the user's cloud services, OpenBand's own.
@@ -418,7 +419,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
           aria-label={t('arr.generate')}
         >
           ✦
-        </button>
+        </button>}
       </div>
       <button className="th-delete" onClick={() => commands.delete_track({ track_id: track.id })} title={t('arr.deleteTrack')}>
         <I.Trash width={14} height={14} />

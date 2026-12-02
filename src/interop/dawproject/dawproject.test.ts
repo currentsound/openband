@@ -73,8 +73,10 @@ describe('DAWproject import: Studio One-style fixture', () => {
       ['Drums', 'drums'],
       ['Electric Piano', 'instrument'],
       ['Vocal', 'audio'],
+      ['FX Room', 'bus'],
+      ['FX Delay', 'bus'],
     ]);
-    const [drums, keys, vox] = p.tracks;
+    const [drums, keys, vox, room, dly] = p.tracks;
     expect(drums.volume).toBeCloseTo(0.8 * Math.pow(10, -3 / 20), 3);
     expect(p.masterVolume).toBeCloseTo(0.8 * Math.pow(10, -1.5 / 20), 3);
     // 5 s at 96 BPM = 8 beats; the 2.5 s loop (4 beats) plays twice.
@@ -102,9 +104,13 @@ describe('DAWproject import: Studio One-style fixture', () => {
     expect(keys.pan).toBeCloseTo(-0.4, 3);
     expect(keys.fx?.eq).toMatchObject({ on: true, low: -4, mid: 2.5, midFreq: 1800 });
     expect(keys.fx?.comp).toMatchObject({ on: true, threshold: -20, ratio: 3, attack: 0.02, release: 0.25 });
-    expect(keys.reverb).toBeCloseTo(Math.pow(10, -6 / 20), 3);
-    expect(keys.delay).toBeCloseTo(Math.pow(10, -18 / 20), 3);
-    expect(drums.reverb).toBeCloseTo(Math.pow(10, -12 / 20), 3);
+    // Issue #17: the effect channels are return busses with the studio reverb / echo; sends are real sends.
+    expect(room.busFx).toBe('reverb');
+    expect(dly.busFx).toBe('delay');
+    expect(keys.reverb).toBe(0);
+    expect(keys.sends?.find((s) => s.to === room.id)?.level).toBeCloseTo(Math.pow(10, -6 / 20), 3);
+    expect(keys.sends?.find((s) => s.to === dly.id)?.level).toBeCloseTo(Math.pow(10, -18 / 20), 3);
+    expect(drums.sends).toEqual([{ to: room.id, level: expect.closeTo(Math.pow(10, -12 / 20), 3) }]);
     expect(pointsOf(keys, mix('pan'))).toEqual([
       { beat: 4, value: -1 },
       { beat: 8, value: 1 },
@@ -119,7 +125,7 @@ describe('DAWproject import: Studio One-style fixture', () => {
       ['Chorus', 4],
     ]);
     const c = codes(report);
-    expect(c).toEqual(expect.arrayContaining(['group', 'tempo_changes', 'instrument_replaced', 'plugin', 'send', 'audio_missing', 'fade']));
+    expect(c).toEqual(expect.arrayContaining(['group', 'tempo_changes', 'instrument_replaced', 'plugin', 'audio_missing', 'fade']));
     expect(report.items.find((i) => i.code === 'group')!.detail).toBe('Rhythm Section');
     expect(report.items.filter((i) => i.code === 'plugin').map((i) => i.detail).join(' | ')).toMatch(/VintageVerb/);
     expect(keys.fx?.eq.hpf).toEqual({ on: true, hz: 40 }); // the high-pass band is imported since #18
@@ -130,9 +136,9 @@ describe('DAWproject import: Studio One-style fixture', () => {
 function richProject(): { p: Project; samples: Record<string, ExportSample> } {
   commands.new_project({ name: 'Round trip', bpm: 92, key: 'Dm' });
   useStore.setState({ past: [], future: [] });
-  const d = commands.add_track({ kind: 'drums', name: 'Beat' }) as unknown as { track_id: string };
-  const k = commands.add_track({ kind: 'instrument', name: 'Rhodes', instrument: 'velvet-keys' }) as unknown as { track_id: string };
-  const a = commands.add_track({ kind: 'audio', name: 'Vox' }) as unknown as { track_id: string };
+  const d = commands.add_track({ kind: 'drums', name: 'Beat' }) as unknown as unknown as { track_id: string };
+  const k = commands.add_track({ kind: 'instrument', name: 'Rhodes', instrument: 'velvet-keys' }) as unknown as unknown as { track_id: string };
+  const a = commands.add_track({ kind: 'audio', name: 'Vox' }) as unknown as unknown as { track_id: string };
   commands.add_drum_pattern({ track_id: d.track_id, start_bar: 1, bars: 2, pattern: { kick: 'x...x...x...x...', snare: '....x.......x...' } });
   const r = commands.add_region({ track_id: k.track_id, start_bar: 2, length_bars: 2, notes: [{ pitch: 'D4', start: 0, duration: 2, velocity: 0.6 }, { pitch: 'F4', start: 2, duration: 1.5 }] }) as { region_id: string };
   commands.add_take({ region_id: r.region_id, notes: [{ pitch: 'A4', start: 0, duration: 4 }], activate: false });
@@ -147,6 +153,36 @@ function richProject(): { p: Project; samples: Record<string, ExportSample> } {
   useStore.getState().commit((x) => void x.regions.push({ id: 'rgn_vox', trackId: a.track_id, name: 'Take', start: 4, length: 4, notes: [], audio: { sampleId, offset: 0.25, gain: 1 } }));
   return { p: structuredClone(useStore.getState().project), samples: { [sampleId]: { name: 'vox take.wav', data: new Uint8Array([82, 73, 70, 70, 0, 0]), channels: 1, sampleRate: 44100, duration: 3 } } };
 }
+
+describe('DAWproject busses and returns (issues #16, #17)', () => {
+  it('exports groups and returns, and another DAW\'s file reads back the same routing', () => {
+    commands.new_project({ name: 'Busses', bpm: 100 });
+    const a = commands.add_track({ kind: 'audio', name: 'Gtr L' }) as unknown as { track_id: string };
+    const b = commands.add_track({ kind: 'audio', name: 'Gtr R' }) as unknown as { track_id: string };
+    const bus = commands.add_track({ kind: 'bus', name: 'Guitars' }) as unknown as { track_id: string };
+    const verb = commands.add_track({ kind: 'bus', name: 'Hall', bus_effect: 'reverb' }) as unknown as { track_id: string };
+    commands.update_track({ track_id: a.track_id, output: bus.track_id, sends: [{ to: verb.track_id, level: 0.4 }] });
+    commands.update_track({ track_id: b.track_id, output: bus.track_id, sends: [{ to: verb.track_id, level: 0.25, pre: true }] });
+    expect(() => commands.update_track({ track_id: bus.track_id, output: bus.track_id })).toThrow();
+    expect(() => commands.update_track({ track_id: a.track_id, output: a.track_id })).toThrow(/not a bus/);
+    const p = structuredClone(useStore.getState().project);
+    const files = unzipSync(projectToDawproject(p, {}).zip);
+    const xml = strFromU8(files['project.xml']);
+    expect(xml).toMatch(/role="submix"/);
+    expect(xml).toMatch(/role="effect"/);
+    delete files[OPENBAND_JSON];
+    const { project: q } = dawprojectToProject(zipSync(files));
+    const byName = (n: string) => q.tracks.find((t) => t.name === n)!;
+    expect(byName('Guitars')).toMatchObject({ kind: 'bus' });
+    expect(byName('Hall')).toMatchObject({ kind: 'bus', busFx: 'reverb' });
+    expect(byName('Gtr L').output).toBe(byName('Guitars').id);
+    expect(byName('Gtr R').sends).toEqual([{ to: byName('Hall').id, level: 0.25, pre: true }]);
+    expect(byName('Gtr L').sends?.[0].level).toBeCloseTo(0.4, 3);
+    // Deleting a bus sends its tracks back to the master.
+    commands.delete_track({ track_id: bus.track_id });
+    expect(useStore.getState().project.tracks.find((t) => t.id === a.track_id)?.output).toBeUndefined();
+  });
+});
 
 describe('DAWproject export and round trip', () => {
   it('OpenBand → DAWproject → OpenBand is exact', () => {

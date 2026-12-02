@@ -2,6 +2,7 @@
 // Element order follows Project.xsd (bitwig/dawproject, MIT). What DAWproject can't hold (lyrics, takes,
 // annotations, flubs, WAM plugins, the amp sim…) travels in openband.json: other DAWs ignore it, and
 // OpenBand restores it on import, so OpenBand → DAWproject → OpenBand loses nothing.
+import { outputOf, sendsOf } from '../../routing';
 import { strToU8, zipSync } from 'fflate';
 import type { PluginSlot, Project, Track } from '../../types';
 import { normalizeFx } from '../../audio/fx';
@@ -71,8 +72,8 @@ export function projectToDawproject(p: Project, samples: Record<string, ExportSa
     const devices: XNode[] = [];
     const preset = findInstrument(t.instrument);
     const custom = p.instruments?.find((i) => i.id === t.instrument);
-    if (t.kind !== 'audio' && custom?.source === 'native' && custom.native && isNative(custom.format)) devices.push(nativeDevice(`${xid(t.id)}_inst`, 'instrument', custom.name, custom.format!, custom.native));
-    else if (t.kind !== 'audio') devices.push(x('BuiltinDevice', { deviceName: custom?.name ?? preset?.name ?? t.instrument, deviceRole: 'instrument', deviceVendor: 'OpenBand', id: `${xid(t.id)}_inst`, name: custom?.name ?? preset?.name ?? t.instrument }));
+    if (t.kind !== 'audio' && t.kind !== 'bus' && custom?.source === 'native' && custom.native && isNative(custom.format)) devices.push(nativeDevice(`${xid(t.id)}_inst`, 'instrument', custom.name, custom.format!, custom.native));
+    else if (t.kind !== 'audio' && t.kind !== 'bus') devices.push(x('BuiltinDevice', { deviceName: custom?.name ?? preset?.name ?? t.instrument, deviceRole: 'instrument', deviceVendor: 'OpenBand', id: `${xid(t.id)}_inst`, name: custom?.name ?? preset?.name ?? t.instrument }));
     if (fx.eq.on) {
       const band = (type: string, freq: number, gain: number, order: number) =>
         x('Band', { type, order }, [x('Freq', { unit: 'hertz', value: freq }), x('Gain', { unit: 'decibel', value: gain }), x('Q', { unit: 'linear', value: 0.7 }), x('Enabled', { value: true })]);
@@ -99,12 +100,18 @@ export function projectToDawproject(p: Project, samples: Record<string, ExportSa
     if (custom?.source === 'wam') report.push({ code: 'export_skipped', track: t.name, detail: `WAM instrument ${custom.name}` });
     const other = lanesOf(t).filter((l) => l.points.length && !(l.target.kind === 'mix' && (l.target.param === 'volume' || l.target.param === 'pan')));
     if (other.length) report.push({ code: 'export_skipped', track: t.name, detail: `automation of ${other.map((l) => targetKey(l.target)).join(', ')}` });
-    return x('Channel', { audioChannels: 2, destination: 'master_ch', role: 'regular', solo: t.solo, id: `${xid(t.id)}_ch` }, [
+    // Busses (issues #16, #17): a group is a submix channel, a return an effect channel; outputs and sends
+    // point at them.
+    if (t.busFx) devices.unshift(x('BuiltinDevice', { deviceName: t.busFx === 'delay' ? 'Echo' : 'Reverb', deviceRole: 'audioFX', deviceVendor: 'OpenBand', id: `${xid(t.id)}_busfx`, name: t.busFx === 'delay' ? 'Echo' : 'Reverb' }));
+    const out = outputOf(p, t);
+    const sends = sendsOf(p, t);
+    return x('Channel', { audioChannels: 2, destination: out ? `${xid(out)}_ch` : 'master_ch', role: t.kind === 'bus' ? (t.busFx ? 'effect' : 'submix') : 'regular', solo: t.solo, id: `${xid(t.id)}_ch` }, [
       devices.length ? x('Devices', {}, devices) : null,
       x('Mute', { value: t.mute, id: `${xid(t.id)}_mute`, name: 'Mute' }),
       x('Pan', { max: 1, min: 0, unit: 'normalized', value: (t.pan + 1) / 2, id: `${xid(t.id)}_pan`, name: 'Pan' }),
-      t.reverb > 0 || t.delay > 0
+      t.reverb > 0 || t.delay > 0 || sends.length
         ? x('Sends', {}, [
+            ...sends.map((s, i) => x('Send', { destination: `${xid(s.to)}_ch`, type: s.pre ? 'pre' : 'post', id: `${xid(t.id)}_s${i}`, name: p.tracks.find((b) => b.id === s.to)?.name ?? 'Send' }, [x('Volume', { max: 1, min: 0, unit: 'linear', value: sendGain(s.level), id: `${xid(t.id)}_s${i}v` })])),
             t.reverb > 0 ? x('Send', { destination: 'reverb_ch', type: 'post', id: `${xid(t.id)}_rev`, name: 'Reverb' }, [x('Volume', { max: 1, min: 0, unit: 'linear', value: sendGain(t.reverb), id: `${xid(t.id)}_revv` })]) : null,
             t.delay > 0 ? x('Send', { destination: 'delay_ch', type: 'post', id: `${xid(t.id)}_del`, name: 'Echo' }, [x('Volume', { max: 1, min: 0, unit: 'linear', value: sendGain(t.delay), id: `${xid(t.id)}_delv` })]) : null,
           ])
@@ -119,7 +126,7 @@ export function projectToDawproject(p: Project, samples: Record<string, ExportSa
     ]);
 
   const structure: XNode[] = [
-    ...p.tracks.map((t) => x('Track', { contentType: t.kind === 'audio' ? 'audio' : 'notes', loaded: true, id: xid(t.id), name: t.name, color: t.color }, [channelOf(t)])),
+    ...p.tracks.map((t) => x('Track', { contentType: t.kind === 'audio' || t.kind === 'bus' ? 'audio' : 'notes', loaded: true, id: xid(t.id), name: t.name, color: t.color }, [channelOf(t)])),
     returnTrack('reverb', 'Reverb'),
     returnTrack('delay', 'Echo'),
     x('Track', { contentType: 'audio notes', loaded: true, id: 'master_trk', name: 'Master' }, [
