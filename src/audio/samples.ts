@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { yinTrack } from '../analysis/pitchtrack';
 import { backend, type StoredSample } from '../storage';
+import { studioRate } from './rate';
 
 export interface SampleInfo {
   id: string;
@@ -24,7 +25,8 @@ const listeners = new Set<() => void>();
 export const onSamplesChanged = (fn: () => void) => (listeners.add(fn), () => listeners.delete(fn));
 
 let decodeCtx: BaseAudioContext | null = null;
-const ctx = () => (decodeCtx ??= new OfflineAudioContext(1, 1, 44100));
+// Decoded at the studio's rate, so a clip isn't resampled twice (once here, once when it plays).
+const ctx = () => (decodeCtx && decodeCtx.sampleRate === studioRate() ? decodeCtx : (decodeCtx = new OfflineAudioContext(1, 1, studioRate())));
 
 async function decode(data: ArrayBuffer): Promise<AudioBuffer> {
   // decodeAudioData detaches its input, so give it a copy.

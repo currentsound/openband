@@ -5,7 +5,8 @@ import { useT } from '../i18n';
 import { useStore } from '../store';
 import { runCommand } from '../commands';
 import { useDevices, measureLatency } from '../firstRun';
-import { LATENCY_KEY, LATENCY_MODES, latencyMode, type LatencyMode } from '../audio/context';
+import { LATENCY_KEY, LATENCY_MODES, latencyMode, SAMPLE_RATE_KEY, SAMPLE_RATES, sampleRatePref, type LatencyMode, type SampleRatePref } from '../audio/context';
+import { studioRate } from '../audio/rate';
 
 export const useAudioSettings = create<{ open: boolean }>(() => ({ open: false }));
 export const openAudioSettings = () => useAudioSettings.setState({ open: true });
@@ -15,6 +16,7 @@ export function AudioSettings() {
   const open = useAudioSettings((s) => s.open);
   const { midiInputs, latencyMs } = useDevices();
   const [mode, setMode] = useState<LatencyMode>(latencyMode);
+  const [rate, setRate] = useState<SampleRatePref>(sampleRatePref);
   useEffect(() => {
     if (open) measureLatency();
   }, [open]);
@@ -23,10 +25,12 @@ export function AudioSettings() {
   const apply = () => {
     try {
       localStorage.setItem(LATENCY_KEY, mode);
+      if (rate === 'auto') localStorage.removeItem(SAMPLE_RATE_KEY);
+      else localStorage.setItem(SAMPLE_RATE_KEY, String(rate));
     } catch {
       // private mode: only for this session
     }
-    // A new latency needs a new audio context: reload (the song is autosaved).
+    // A new latency or rate needs a new audio context: reload (the song is autosaved).
     location.reload();
   };
   return (
@@ -50,6 +54,19 @@ export function AudioSettings() {
             </select>
           </label>
           <p className="ca-note">{t('au.modeHint')}</p>
+          <label className="mic-row">
+            <span>{t('au.rate')}</span>
+            <select className="au-rate" value={String(rate)} onChange={(e) => setRate(e.target.value === 'auto' ? 'auto' : (Number(e.target.value) as SampleRatePref))}>
+              {SAMPLE_RATES.map((r) => (
+                <option key={r} value={String(r)}>
+                  {r === 'auto' ? t('au.rateAuto') : `${(r / 1000).toFixed(1).replace(/\.0$/, '')} kHz`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="ca-note">
+            {t('au.rateNow', { hz: studioRate() })} {t('au.rateHint')}
+          </p>
           <h4 className="au-h">{t('au.midi')}</h4>
           <ul className="au-midi">{midiInputs.length ? midiInputs.map((n) => <li key={n}>🎹 {n}</li>) : <li className="ca-note">{t('au.noMidi')}</li>}</ul>
           <p className="ca-note">{t('au.channelsHint')}</p>
@@ -66,7 +83,7 @@ export function AudioSettings() {
             <button className="btn" onClick={close}>
               {t('pub.cancel')}
             </button>
-            <button className="btn primary" onClick={apply} disabled={mode === latencyMode()}>
+            <button className="btn primary" onClick={apply} disabled={mode === latencyMode() && rate === sampleRatePref()}>
               {t('au.apply')}
             </button>
           </div>

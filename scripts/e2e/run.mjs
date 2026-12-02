@@ -2024,6 +2024,36 @@ tests.manyStretched = async () => {
   }
 };
 
+// Issue #15: the studio runs at the sample rate picked in Audio & MIDI, and decodes imports at it.
+tests.sampleRate = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    const auto = await p.evaluate(() => window.openband.Tone.getContext().sampleRate);
+    for (const want of [48000, 96000]) {
+      await p.evaluate((r) => localStorage.setItem('openband.sampleRate', String(r)), want);
+      await p.reload({ waitUntil: 'networkidle0' });
+      const r = await p.evaluate(async () => {
+        const { Tone, samples } = window.openband;
+        const sr = 22050, n = sr / 2;
+        const dv = new DataView(new ArrayBuffer(44 + n * 2));
+        const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+        w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, 5000 * Math.sin(i / 7) + Math.random() * 30, true);
+        const info = await samples.importSample(dv.buffer, 'r.wav');
+        return { ctx: Tone.getContext().sampleRate, decoded: info.sampleRate };
+      });
+      check(r.ctx === want && r.decoded === want, `sample rate ${want}: the studio runs at ${r.ctx} Hz and decodes imports at ${r.decoded} Hz (device default ${auto})`);
+    }
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #2: a cover of a song — its audio restyled by an engine (the OMEP mock here), as a take of it.
 tests.cover = async () => {
   const os = await import('node:os');
