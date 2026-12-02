@@ -13,7 +13,7 @@ import { getBuffer } from './samples';
 import { FxChain } from './fx';
 import { MasterChainNode, loadMasterWorklets } from './master';
 import { attachMeter, detachMeter } from './meters';
-import { clipBuffer, ensureClipBuffer, needsProcessing, onProcessed, processingOf } from './processed';
+import { clipBuffer, ensureClipBuffer, needsProcessing, onProcessed, pinProcessed, processingOf } from './processed';
 
 interface TrackNode {
   presetId: string;
@@ -497,6 +497,7 @@ class AudioEngine {
     this.players.forEach((pl) => pl.dispose());
     this.players = [];
     const PPQ = transport().PPQ;
+    pinProcessed(p.regions.filter((r) => r.audio && !this.frozen.has(r.trackId)).map((r) => r.audio!), p.bpm);
     // Frozen tracks play their render cache from the start of the song instead of their parts.
     for (const t of p.tracks) {
       if (!this.frozen.has(t.id) || !t.frozen) continue;

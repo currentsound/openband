@@ -1987,6 +1987,43 @@ tests.midiTiming = async () => {
   }
 };
 
+// Issue #13: a song with many stretched audio clips (a DAWproject import with warped audio) plays them all.
+tests.manyStretched = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await (await b.createBrowserContext()).newPage();
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    const r = await p.evaluate(async () => {
+      const { commands, samples, engine } = window.openband;
+      await commands.new_project({ name: 'Many', bpm: 120, key: 'C' });
+      await commands.transport({ action: 'stop' });
+      const sr = 44100, n = sr;
+      const N = 40;
+      for (let k = 0; k < N; k++) {
+        // A different one-second tone per track, so each clip has its own stretched buffer.
+        const dv = new DataView(new ArrayBuffer(44 + n * 2));
+        const w = (o, s) => [...s].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+        w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+        for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, 8000 * Math.sin((2 * Math.PI * (200 + k * 10) * i) / sr), true);
+        const info = await samples.importSample(dv.buffer, `tone${k}.wav`);
+        const track = (await commands.add_track({ kind: 'audio', name: `A${k}` })).track_id;
+        const { region_id } = await commands.add_audio_region({ sample_id: info.id, track_id: track, start_bar: 1, length_bars: 1 });
+        commands.update_region({ region_id, ratio: 1.25 });
+      }
+      for (let i = 0; i < 300 && engine.players.length < N; i++) await new Promise((res) => setTimeout(res, 100));
+      return { players: engine.players.length, N };
+    });
+    check(r.players === r.N, `${r.N} audio tracks with stretched clips: ${r.players} play (16 did before)`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 // Issue #2: a cover of a song — its audio restyled by an engine (the OMEP mock here), as a take of it.
 tests.cover = async () => {
   const os = await import('node:os');
