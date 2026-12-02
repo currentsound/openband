@@ -91,7 +91,7 @@ tool('add_track', 'Add a track. Give an instrument id (preset or imported, see l
   name: z.string().optional(),
 });
 
-tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (brightness / low-pass), polarity (true = inverted, rendered too).', {
+tool('update_track', 'Change a track: name, instrument preset (same kind), volume 0..1, pan -1..1, mute, solo, reverb 0..1, delay 0..1, tone 0..1 (the "Cutoff" knob: resonant low-pass), polarity (true = inverted, rendered too).', {
   track_id: z.string(),
   name: z.string().optional(),
   instrument: z.string().optional(),

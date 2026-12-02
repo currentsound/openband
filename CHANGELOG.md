@@ -2,6 +2,12 @@
 
 All notable changes to OpenBand. The v0.2 work follows [docs/SPEC.md](docs/SPEC.md).
 
+## v0.7.24 "Your issues"
+
+Everything that was open on GitHub, in one release.
+
+- **"Brightness" is now "Cutoff"** (#20): the knob is a resonant low-pass, as on a DJ mixer or Maschine, not a treble boost. Smart Controls and automation lanes say so, in English and Italian.
+
 ## v0.7.23 "Vertical clips (C3.a, C3.c)"
 
 - **Fixed**: a new release was "latest" before its files were up, so the site's Mac, Windows and Flatpak downloads gave a 404 while it was building. A release now becomes latest only with every platform in place.
