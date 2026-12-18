@@ -10,6 +10,14 @@ describe('overlapping audio clips (issue #11)', () => {
     expect(spans.get('a')).toEqual([{ from: 0, to: 4 }, { from: 8, to: 16 }]);
     expect(spans.get('b')).toEqual([{ from: 4, to: 8 }]);
   });
+  it('issue #41: while a take is recorded from beat 8 on, the clip under it is silent from there, other tracks untouched', () => {
+    const spans = audibleSpans([clip('a', 0, 16), clip('o', 0, 16, 'other')], [{ trackId: 't', from: 8, to: Infinity }]);
+    expect(spans.get('a')).toEqual([{ from: 0, to: 8 }]);
+    expect(spans.get('o')).toEqual([{ from: 0, to: 16 }]);
+    // A punch from 4 to 8: the clip plays before and after.
+    expect(audibleSpans([clip('a', 0, 16)], [{ trackId: 't', from: 4, to: 8 }]).get('a')).toEqual([{ from: 0, to: 4 }, { from: 8, to: 16 }]);
+  });
+
   it('sending to the back swaps who is heard; other tracks are not affected', () => {
     const regions = reorderRegion([clip('a', 0, 16), clip('b', 4, 4), clip('c', 0, 16, 'u')], 'b', 'back');
     const spans = audibleSpans(regions);

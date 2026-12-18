@@ -294,6 +294,9 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
     };
   });
 
+  // Issue #41: what was on these tracks where the take goes stays silent while recording.
+  const coverTo = punch ? punch.outBeat : loopRec ? p.loop.end : o.bars !== undefined ? plan.regionStart + o.bars * BEATS_PER_BAR : Infinity;
+  engine.setRecordingCovers(o.mode === 'audio' ? targets.filter((x) => x.trackId).map((x) => ({ trackId: x.trackId!, from: plan.regionStart, to: coverTo })) : []);
   // Count-in (or pre-roll), then the transport from where the plan says. A punch ignores the song's loop.
   useMic.setState({ state: 'countin', mode: o.mode, error: null });
   if (engine.playing) engine.stop();
@@ -329,6 +332,7 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   });
 
   engine.stop();
+  engine.setRecordingCovers([]);
   engine.metronomeForced = false;
   transport.loop = loopWas;
   useStore.getState().set({ isPlaying: false });

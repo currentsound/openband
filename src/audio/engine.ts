@@ -14,7 +14,7 @@ import { FxChain } from './fx';
 import { MasterChainNode, loadMasterWorklets } from './master';
 import { outputOf, sendsOf, soloOpen } from '../routing';
 import { attachMeter, detachMeter } from './meters';
-import { audibleSpans } from './clipEdit';
+import { audibleSpans, type RecordingCover } from './clipEdit';
 import { clipBuffer, ensureClipBuffer, needsProcessing, onProcessed, pinProcessed, processingOf } from './processed';
 
 interface TrackNode {
@@ -59,6 +59,8 @@ class AudioEngine {
   private partsSignature = '';
   private samplesVersion = 0;
   private lastProject: Project | null = null;
+  /** Issue #41: where takes are being recorded now; the clips under them are silent meanwhile. */
+  private covers: RecordingCover[] = [];
   private master!: Tone.Gain;
   /** The master chain (G1) after the master gain: what the speakers, the meters and exports get. */
   private masterChain!: MasterChainNode;
@@ -569,8 +571,17 @@ class AudioEngine {
     return this.nodes.get(trackId)?.fx.reduction ?? 0;
   }
 
+  /**
+   * Takes being recorded (issue #41): from `from` (to `to`, or until the take is stored) the clips of their
+   * tracks are not heard, as in any DAW: the new take is on top of them. [] when recording ends.
+   */
+  setRecordingCovers(covers: RecordingCover[]) {
+    this.covers = covers;
+    if (this.lastProject) this.syncParts(this.lastProject);
+  }
+
   private syncParts(p: Project) {
-    const signature = JSON.stringify([p.regions, p.bpm, p.tracks.map((t) => t.id), this.samplesVersion, [...this.frozen], p.tracks.map((t) => t.frozen?.sampleId)]);
+    const signature = JSON.stringify([p.regions, p.bpm, p.tracks.map((t) => t.id), this.samplesVersion, [...this.frozen], p.tracks.map((t) => t.frozen?.sampleId), this.covers.map((c) => [c.trackId, c.from, String(c.to)])]);
     if (signature === this.partsSignature) return;
     this.partsSignature = signature;
     this.parts.forEach((part) => part.dispose());
@@ -591,7 +602,7 @@ class AudioEngine {
       player.sync().start(0);
       this.players.push(player);
     }
-    const audible = audibleSpans(p.regions);
+    const audible = audibleSpans(p.regions, this.covers);
     for (const region of p.regions) {
       if (this.frozen.has(region.trackId)) continue;
       if (region.audio) {

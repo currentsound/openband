@@ -15,7 +15,12 @@ export interface Span {
  * list sit on top: where two audio clips of the same track overlap, the top one plays and the one under
  * it is silent, as in any DAW. Note regions are not affected (they can layer).
  */
-export function audibleSpans(regions: Region[]): Map<string, Span[]> {
+/** Where a take is being recorded on a track (beats; `to` may be Infinity until the user stops). */
+export interface RecordingCover extends Span {
+  trackId: string;
+}
+
+export function audibleSpans(regions: Region[], covers: RecordingCover[] = []): Map<string, Span[]> {
   const out = new Map<string, Span[]>();
   const byTrack = new Map<string, Region[]>();
   for (const r of regions) if (r.audio) byTrack.set(r.trackId, [...(byTrack.get(r.trackId) ?? []), r]);
@@ -23,6 +28,8 @@ export function audibleSpans(regions: Region[]): Map<string, Span[]> {
     list.forEach((r, i) => {
       let spans: Span[] = [{ from: r.start, to: r.start + r.length }];
       for (const top of list.slice(i + 1)) spans = subtract(spans, { from: top.start, to: top.start + top.length });
+      // Issue #41: a take being recorded is on top of everything on its track, as it will be once stored.
+      for (const c of covers) if (c.trackId === r.trackId) spans = subtract(spans, c);
       out.set(r.id, spans.filter((s) => s.to - s.from > EPS));
     });
   }
