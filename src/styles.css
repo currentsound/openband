@@ -6674,3 +6674,18 @@ div.ca-steps {
   font-size: 15px;
   line-height: 1;
 }
+
+/* Issue #42: the take being recorded, growing on its track. */
+.region.live-take {
+  pointer-events: none;
+  z-index: 3;
+  background: color-mix(in srgb, #ff4d5e 22%, var(--region-base));
+  box-shadow: inset 0 0 0 1.5px #ff4d5e, 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.region.live-take .region-head {
+  background: #ff4d5e;
+  color: #fff;
+}
+.region.live-take .waveform {
+  color: #ffd3d8;
+}

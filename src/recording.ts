@@ -74,6 +74,34 @@ class OpenBandRecorder extends AudioWorkletProcessor {
 registerProcessor('openband-recorder', OpenBandRecorder);`;
 
 let session: { stop: () => void } | null = null;
+
+/** A take while it is recorded (issue #42): where it starts on its track and its level, block by block. */
+export interface LiveTake {
+  trackId: string;
+  /** Beats on the timeline. */
+  start: number;
+  /** Peak level (0..1) of each 2048-sample block since the start (of this pass, when cycling). */
+  peaks: number[];
+  beatsPerPeak: number;
+}
+/** The takes being recorded now, drawn growing on their tracks; `v` changes with every new block. */
+export const useLiveTakes = create<{ takes: LiveTake[]; v: number }>(() => ({ takes: [], v: 0 }));
+
+/** Peak of a block. */
+export function blockPeak(d: Float32Array): number {
+  let m = 0;
+  for (let i = 0; i < d.length; i++) {
+    const a = Math.abs(d[i]);
+    if (a > m) m = a;
+  }
+  return Math.min(1, m);
+}
+
+/** A block more on a live take; on a cycle, a new pass starts over from the loop start. */
+export function pushPeak(take: LiveTake, peak: number, cycleBeats = 0) {
+  if (cycleBeats > 0 && (take.peaks.length + 1) * take.beatsPerPeak > cycleBeats + 1e-9) take.peaks.length = 0;
+  take.peaks.push(peak);
+}
 const loaded = new WeakSet<BaseAudioContext>();
 
 // ---------------------------------------------------------------- inputs, arming, punch (F25)
@@ -284,9 +312,18 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
     const lat = monitorLatency(ctx.baseLatency || 0, ctx.outputLatency || 0);
     if (lat.noticeable) st.notify(t('rec.monitorLatency', { ms: lat.ms }));
   }
+  // Issue #42: every armed track shows its take growing while it is recorded, from the moment it is kept.
+  const bpp = ((2048 / ctx.sampleRate) * p.bpm) / 60;
+  const live: (LiveTake & { deviceId: string | null; channel: number })[] = targets.map((x) => ({ trackId: x.trackId ?? '', start: plan.regionStart, peaks: [], beatsPerPeak: bpp, deviceId: x.deviceId, channel: x.channel }));
+  const cycleBeats = loopRec ? p.loop.end - p.loop.start : 0;
+  let keepFrom = Infinity;
   inputs.forEach((input, k) => {
     input.node.port.onmessage = (ev) => {
       input.chunks.push(ev.data);
+      if ((ev.data.t as number) >= keepFrom) {
+        const d = ev.data.d as Float32Array[];
+        for (const l of live) if (l.deviceId === input.deviceId && l.trackId) pushPeak(l, blockPeak(d[Math.min(l.channel, d.length - 1)]), cycleBeats);
+      }
       if (k) return;
       let s = 0;
       for (const x of (ev.data.d as Float32Array[])[0]) s += x * x;
@@ -313,6 +350,9 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   const endTime = plan.keepTo !== Infinity ? t0 + plan.keepTo + (punch ? FADE + 0.05 : 0) : loopRec && o.passes ? t0 + plan.keepFrom + o.passes * loopLen : Infinity;
   spokenSpans.length = 0;
   const recordFrom = t0 + plan.keepFrom;
+  keepFrom = recordFrom;
+  let shownV = -1;
+  let v = 0;
 
   await new Promise<void>((resolve) => {
     const tick = setInterval(() => {
@@ -324,6 +364,11 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
         useMic.setState({ state: 'recording', countdown: 0 });
         beginFlubTake({ trackId: targets[0].trackId, pass: () => 0 });
       }
+      const blocks = live.reduce((n, l) => n + l.peaks.length, 0);
+      if (blocks !== shownV) {
+        shownV = blocks;
+        useLiveTakes.setState({ takes: live.filter((l) => l.trackId), v: ++v });
+      }
       if (stopped || now >= endTime + 0.05 || (now > t0 + 0.2 && !engine.playing)) {
         clearInterval(tick);
         resolve();
@@ -333,6 +378,7 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
 
   engine.stop();
   engine.setRecordingCovers([]);
+  useLiveTakes.setState({ takes: [], v: 0 });
   engine.metronomeForced = false;
   transport.loop = loopWas;
   useStore.getState().set({ isPlaying: false });
