@@ -24,15 +24,23 @@ import { useLint } from '../lintLive';
 import { LANGS, setLang, useLang, useT } from '../i18n';
 import { MicButton } from './Mic';
 import { recordFromMic, stopMicRecording, useMic, useRecSetup } from '../recording';
+import { markStart, setReturnToStart, stopTarget, useReturnToStart } from '../returnToStart';
 import { useEnsemble } from '../ensemble/engines';
 
 export async function togglePlay() {
   const s = useStore.getState();
   if (s.isRecording) stopRecording();
+  const mic = useMic.getState().state;
+  // Space while recording audio stops the take (and the transport with it).
+  if (mic === 'recording' || mic === 'countin') return void stopMicRecording();
   if (engine.playing) {
     engine.stop();
     s.set({ isPlaying: false });
+    // Issue #43: back to where play started, when the user wants it.
+    const back = stopTarget();
+    if (back !== null) engine.position = back;
   } else {
+    markStart(engine.position);
     await engine.play();
     s.set({ isPlaying: true });
   }
@@ -58,6 +66,17 @@ export async function toggleRecord() {
     return;
   }
   await startRecording();
+}
+
+/** Issue #43: stop returns the playhead to where play or record started. */
+function ReturnToStartButton() {
+  const on = useReturnToStart((s) => s.on);
+  const t = useT();
+  return (
+    <button className={`t-btn t-return ${on ? 'on' : ''}`} onClick={() => setReturnToStart(!on)} title={t('tb.returnToStart')} aria-pressed={on}>
+      <I.ReturnToStart />
+    </button>
+  );
 }
 
 export function rewind() {
@@ -356,6 +375,7 @@ export function Toolbar() {
           >
             <I.Cycle />
           </button>
+          <ReturnToStartButton />
         </div>
         <Lcd />
         <button

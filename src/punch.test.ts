@@ -40,7 +40,9 @@ describe('punch-in (F25)', () => {
     expect(p).toMatchObject({ transportFrom: 8, countInBeats: 0, keepFrom: 4, keepTo: 8, regionStart: 16, punched: true });
     // At the song start there is less room for a pre-roll.
     expect(recordingPlan({ startBeat: 0, bpm: 120, punch: { enabled: true, inBeat: 4, outBeat: 8, preRollBars: 2 } })).toMatchObject({ transportFrom: 0, keepFrom: 2 });
-    expect(recordingPlan({ startBeat: 8, bpm: 120, bars: 2 })).toMatchObject({ transportFrom: 8, countInBeats: 4, keepFrom: 0, keepTo: 4, punched: false });
+    expect(recordingPlan({ startBeat: 8, bpm: 120, bars: 2 })).toMatchObject({ transportFrom: 8, countInBeats: 0, keepFrom: 0, keepTo: 4, punched: false });
+    // Issue #43: the four clicks only from the song's start; from bar 3 it starts at once.
+    expect(recordingPlan({ startBeat: 0, bpm: 120 }).countInBeats).toBe(4);
   });
 
   it('loop recording: one take per pass', () => {

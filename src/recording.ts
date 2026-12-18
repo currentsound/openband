@@ -17,6 +17,7 @@ import { silenceSpans } from './session/score';
 import { needsProcessing } from './audio/processed';
 import { nextTakeName, withTakes } from './takes';
 import { t } from './i18n';
+import { useReturnToStart } from './returnToStart';
 
 export type MicMode = 'audio' | 'hum';
 export interface MicState {
@@ -232,6 +233,8 @@ export interface RecordOptions {
   useSetup?: boolean;
   /** Loop recording: stop by itself after this many passes (Session mode). */
   passes?: number;
+  /** A bar of clicks first (default: only when recording from the song's start, issue #43). */
+  countIn?: boolean;
 }
 
 /**
@@ -263,10 +266,12 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   const selected = getTrack(p, st.selectedTrackId);
   const fallback = o.trackId ?? (o.mode === 'audio' && selected?.kind === 'audio' ? selected.id : undefined);
   const targets = (armedTargets.length ? armedTargets.map(([trackId, channel]) => ({ trackId, channel })) : [{ trackId: fallback, channel: 0 }]).map((x) => ({ ...x, deviceId: deviceOf(setup, x.trackId) }));
-  const startBeat = Math.max(0, o.startBeat ?? Math.floor(engine.position / BEATS_PER_BAR) * BEATS_PER_BAR);
+  // Issue #43: from the playhead (on its beat); the count-in only from the song's start.
+  const playhead = engine.position;
+  const startBeat = Math.max(0, o.startBeat ?? Math.floor(playhead + 1e-6));
   const punch = useSetup && setup.punch.enabled ? setup.punch : null;
   const loopRec = useSetup && !punch && p.loop.enabled && o.bars === undefined;
-  const plan = recordingPlan({ startBeat: loopRec ? p.loop.start : startBeat, bpm: p.bpm, punch, bars: o.bars });
+  const plan = recordingPlan({ startBeat: loopRec ? p.loop.start : startBeat, bpm: p.bpm, punch, bars: o.bars, countIn: o.countIn });
   const spb = 60 / p.bpm;
   const ctx = Tone.getContext().rawContext as unknown as AudioContext;
   // Issue #37: every device the armed tracks use is opened, each with the channels asked of it.
@@ -358,7 +363,8 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
     const tick = setInterval(() => {
       const now = ctx.currentTime;
       if (now < recordFrom) {
-        const left = Math.ceil(((recordFrom - now) * p.bpm) / 60);
+        // Without a count-in the take starts within 50 ms: no countdown to show.
+        const left = plan.countInBeats || plan.punched ? Math.ceil(((recordFrom - now) * p.bpm) / 60) : 0;
         if (left !== useMic.getState().countdown) useMic.setState({ countdown: left });
       } else if (useMic.getState().state === 'countin') {
         useMic.setState({ state: 'recording', countdown: 0 });
@@ -377,6 +383,8 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   });
 
   engine.stop();
+  // Issue #43: back to where the playhead was before recording, when the user wants it.
+  if (useReturnToStart.getState().on) engine.position = playhead;
   engine.setRecordingCovers([]);
   useLiveTakes.setState({ takes: [], v: 0 });
   engine.metronomeForced = false;

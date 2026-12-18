@@ -39,6 +39,9 @@ export const ToStart = (p: I) => (
 export const Cycle = (p: I) => (
   <svg {...base(p)}><path d="M17 2l3 3-3 3" /><path d="M4 11V9a4 4 0 0 1 4-4h12" /><path d="M7 22l-3-3 3-3" /><path d="M20 13v2a4 4 0 0 1-4 4H4" /></svg>
 );
+export const ReturnToStart = (p: I) => (
+  <svg {...base(p)}><path d="M4 4v6h6" /><path d="M4.5 10A8 8 0 1 1 6 16.5" /></svg>
+);
 export const Metronome = (p: I) => (
   <svg {...base(p)}><path d="M9 3h6l4 18H5z" /><path d="M12 17l5-9" /></svg>
 );

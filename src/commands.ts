@@ -120,6 +120,7 @@ import { checkout, createBranch, diffVersions, listVersions, mergeBranch, saveVe
 import { MAX_ANNOTATION, checkTarget, matchesTarget } from './annotations';
 import { useTeachMode } from './events';
 import { clearReference, compareToReference, importReference } from './reference';
+import { markStart, stopTarget } from './returnToStart';
 import { armTrack, audioRegionToMidi, audioToMidi, deviceOf, ensureInputAccess, recordFromMic, requestRecording, setPunch, setTrackDevice, useMic, useRecSetup } from './recording';
 import { download, renderProject, WAV_BITS, WAV_RATES, type WavFormat } from './audio/render';
 import { PLATFORM_TARGETS, mergeMaster, type Platform } from './audio/master';
@@ -900,11 +901,14 @@ export const commands: Record<string, (args: P) => unknown> = {
           /* blocked */
         }
       }
+      markStart(engine.position);
       await engine.play();
       st().set({ isPlaying: true });
     } else if (action === 'stop' || action === 'toggle') {
       engine.stop();
       st().set({ isPlaying: false });
+      const back = stopTarget();
+      if (back !== null) engine.position = back;
     } else if (action === 'rewind') {
       engine.position = 0;
     }

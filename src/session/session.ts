@@ -142,7 +142,7 @@ export async function startSession(a: SessionArgs) {
   try {
     await run('set_punch', { enabled: false });
     await run('set_loop', { enabled: true, start_bar: from / BEATS_PER_BAR + 1, end_bar: to / BEATS_PER_BAR + 1 });
-    const r = await recordFromMic({ mode: 'audio', trackId: a.track_id, startBeat: from, passes });
+    const r = await recordFromMic({ mode: 'audio', trackId: a.track_id, startBeat: from, passes, countIn: true });
     const regionId = r.region_id;
     useSession.setState({ regionId });
     const scored = await scoreAndComp(regionId);

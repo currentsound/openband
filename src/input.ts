@@ -13,6 +13,7 @@ import { emitStudioEvent } from './events';
 import { takesFromPasses, type PassNote } from './takes';
 import { beginFlubTake, bindPendingFlubs, flushPendingFlubs, onControlChange } from './flubLive';
 import { voiceCC } from './voice/control';
+import { markStart } from './returnToStart';
 
 /** Musical typing layout, semitone offsets from the current octave's C. */
 export const TYPING_KEYS: Record<string, number> = {
@@ -66,6 +67,7 @@ export async function startRecording() {
   beginFlubTake({ trackId: track.id, pass: () => r.pass });
   s.set({ isRecording: true, keyboardOpen: true });
   if (!engine.playing) {
+    markStart(engine.position);
     await engine.play();
     s.set({ isPlaying: true });
   }

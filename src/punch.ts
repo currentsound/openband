@@ -12,16 +12,17 @@ export interface Punch {
 
 /**
  * Where the transport starts, and which part of the capture (seconds after the transport start) is kept.
- * Without a punch: a count-in bar of clicks and everything from the start.
+ * Without a punch: a count-in bar of clicks from the song's start (none elsewhere) and everything from the start.
  */
-export function recordingPlan(o: { startBeat: number; bpm: number; punch?: Punch | null; bars?: number }) {
+export function recordingPlan(o: { startBeat: number; bpm: number; punch?: Punch | null; bars?: number; countIn?: boolean }) {
   const spb = 60 / o.bpm;
   if (o.punch?.enabled) {
     const start = Math.max(0, o.punch.inBeat - o.punch.preRollBars * 4);
     return { transportFrom: start, countInBeats: 0, keepFrom: (o.punch.inBeat - start) * spb, keepTo: (o.punch.outBeat - start) * spb, regionStart: o.punch.inBeat, punched: true };
   }
   const keepTo = o.bars !== undefined ? o.bars * 4 * spb : Infinity;
-  return { transportFrom: o.startBeat, countInBeats: 4, keepFrom: 0, keepTo, regionStart: o.startBeat, punched: false };
+  // Issue #43: four clicks only when recording from the song's start; from anywhere else it starts at once.
+  return { transportFrom: o.startBeat, countInBeats: (o.countIn ?? o.startBeat < 1e-9) ? 4 : 0, keepFrom: 0, keepTo, regionStart: o.startBeat, punched: false };
 }
 
 /**
