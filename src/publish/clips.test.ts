@@ -1,16 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
-import { frameIndex } from './frames';
+import { centreCrop, framesDue } from './frames';
 import { clipChords, clipNotes, clipRange, loopChannels, suggestClips } from './clips';
 
 const note = (start: number, pitch: number) => ({ id: `n${start}`, pitch, start, duration: 1, velocity: 0.8 });
 const song = (): Project => ({ version: 3, name: 'Demo', bpm: 120, key: 'C', masterVolume: 0.8, metronome: false, loop: { enabled: false, start: 0, end: 16 }, tracks: [{ id: 'b', name: 'Bass', kind: 'instrument', instrument: 'x', color: '#f00', mute: false } as never], regions: [{ id: 'r', trackId: 'b', name: '', start: 8, length: 16, notes: [note(0, 40), note(4, 43), note(8, 45)] }], sections: [{ id: 'v', name: 'Verse', kind: 'verse', start: 0, length: 8 }, { id: 'c', name: 'Chorus', kind: 'chorus', start: 8, length: 16 }] });
 
-describe('camera frames', () => {
-  it('holds at the ends', () => {
-    expect(frameIndex(0.25, 10, 100)).toBe(2);
-    expect(frameIndex(-1, 10, 100)).toBe(0);
-    expect(frameIndex(99, 10, 100)).toBe(99);
+describe('camera frames (issues #39, #40)', () => {
+  it('a 30 fps camera gives one clip frame per camera frame, at 30 fps', () => {
+    const got: number[] = [];
+    let next = 0;
+    for (let k = 0; k < 90; k++) {
+      const due = framesDue(next, k / 30, 30, 1000);
+      got.push(...due);
+      if (due.length) next = due[due.length - 1] + 1;
+    }
+    expect(got).toEqual(Array.from({ length: 90 }, (_, i) => i));
+  });
+  it('a 15 fps camera repeats each frame, a 60 fps one skips every other; never past the end', () => {
+    expect(framesDue(0, 0, 30, 100)).toEqual([0]);
+    expect(framesDue(1, 1 / 15, 30, 100)).toEqual([1, 2]);
+    expect(framesDue(3, 1 / 15 + 1 / 60, 30, 100)).toEqual([]);
+    expect(framesDue(98, 10, 30, 100)).toEqual([98, 99]);
+    // frames before the clip's start send nothing
+    expect(framesDue(0, -0.5, 30, 100)).toEqual([]);
+  });
+  it('crops the 9:16 centre of a landscape camera, and the 9:16 of a portrait one', () => {
+    expect(centreCrop(1920, 1080, 9 / 16)).toEqual({ sx: 656, sy: 0, sw: 608, sh: 1080 });
+    expect(centreCrop(1080, 1920, 9 / 16)).toEqual({ sx: 0, sy: 0, sw: 1080, sh: 1920 });
+    expect(centreCrop(720, 1600, 9 / 16)).toEqual({ sx: 0, sy: 160, sw: 720, sh: 1280 });
   });
 });
 

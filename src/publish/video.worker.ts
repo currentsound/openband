@@ -2,7 +2,6 @@
 // spectrum of the music at that moment, a progress line, the lyric line being sung and the next — then
 // H.264 (or VP9) and AAC (or Opus) with WebCodecs, muxed into an MP4 with its index at the front.
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import { frameIndex } from './frames';
 import type { WorkerJob } from './video';
 
 const VIDEO_CODECS = [
@@ -69,9 +68,12 @@ async function encode(j: WorkerJob) {
   const ctx = canvas.getContext('2d')!;
   const frames = Math.max(1, Math.ceil((total / sampleRate) * fps));
   const draw = painter(ctx, j);
+  const cam = j.clip?.camera ? cameraFeed(j.clip.camera.port) : null;
   for (let f = 0; f < frames; f++) {
     if (failed) throw failed;
+    if (cam) camFrame = await cam.get(f);
     draw(f / fps, f / frames);
+    cam?.used(f);
     const frame = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / fps), duration: Math.round(1e6 / fps) });
     venc.encode(frame, { keyFrame: f % (fps * 2) === 0 });
     frame.close();
@@ -83,6 +85,37 @@ async function encode(j: WorkerJob) {
   if (failed) throw failed;
   muxer.finalize();
   return { mp4: muxer.target.buffer, videoCodec: v.codec, audioCodec: a.codec };
+}
+
+/** The camera frame of the video frame being drawn (the camera look). */
+let camFrame: ImageBitmap | null = null;
+
+/** Camera frames as they arrive from the page: frame i when it is there, the last one once they end. */
+function cameraFeed(port: MessagePort) {
+  const frames = new Map<number, ImageBitmap>();
+  let ended = false;
+  let last: ImageBitmap | null = null;
+  let wake: (() => void) | null = null;
+  port.onmessage = (ev) => {
+    if (ev.data.type === 'frame') frames.set(ev.data.i, ev.data.bitmap);
+    else if (ev.data.type === 'end') ended = true;
+    wake?.();
+  };
+  return {
+    async get(i: number): Promise<ImageBitmap | null> {
+      while (!frames.has(i) && !ended) await new Promise<void>((r) => (wake = r));
+      const f = frames.get(i);
+      if (f) {
+        if (last && last !== f) last.close();
+        last = f;
+        frames.delete(i);
+      }
+      return last;
+    },
+    used(i: number) {
+      port.postMessage({ type: 'used', i });
+    },
+  };
 }
 
 /** The frame at time t (seconds into the video), progress 0..1. */
@@ -217,9 +250,9 @@ function lookPainter(ctx: OffscreenCanvasRenderingContext2D, j: WorkerJob, mono:
     ctx.fillRect(x0, line, x1 - x0, 5);
   };
   return (t: number, progress: number) => {
-    if (c.look === 'camera' && c.camera?.frames.length) {
-      const { frames, fps } = c.camera;
-      ctx.drawImage(frames[frameIndex(t, fps, frames.length)], 0, 0, W, H);
+    if (c.look === 'camera' && camFrame) {
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(camFrame, 0, 0, W, H);
       const shade = ctx.createLinearGradient(0, H * 0.55, 0, H);
       shade.addColorStop(0, '#0000');
       shade.addColorStop(1, '#000c');

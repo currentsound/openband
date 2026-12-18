@@ -9,7 +9,7 @@ import { coverPng, PALETTES } from './cover';
 import { loudness, truePeak } from '../analysis/loudness';
 import { clipChords, clipNotes, clipRange, clipTracks, loopChannels, type ClipSource, type Look } from './clips';
 import { presetOf } from './platforms';
-import { CAMERA_FPS, cameraFrames, latestCameraTake } from './camera';
+import { latestCameraTake, streamCameraFrames } from './camera';
 
 export type VideoFormat = '16:9' | '9:16';
 export const VIDEO_SIZE: Record<VideoFormat, { width: number; height: number }> = {
@@ -160,13 +160,17 @@ export async function renderClip(p: Project, o: { source?: ClipSource; look?: Lo
     const cues = lyricCues(p, range.from, range.to);
     const focus = source.kind === 'track' ? source.track_id : undefined;
     let camera: ClipScene['camera'];
+    let filming: Promise<void> | undefined;
     if (look === 'camera') {
       const take = await latestCameraTake(p.meta?.projectId ?? 'local');
       if (!take) throw new Error('No camera take on this song: record one first.');
-      camera = { frames: await cameraFrames(take, range.from, seconds), fps: CAMERA_FPS };
+      // Issues #39/#40: the frames go to the encoder as it needs them, at the clip's 30 fps, cropped to 9:16.
+      const ch = new MessageChannel();
+      camera = { fps: FPS, port: ch.port2 };
+      filming = streamCameraFrames(take, range.from, seconds, FPS, width / height, ch.port1);
     }
     const clip: ClipScene = { look, hook: o.title, camera, safe: preset.safe, notes: clipNotes(p, range.from, range.to, focus), chords: clipChords(p, range.from, range.to), tracks: clipTracks(p, range.from, range.to), split };
-    const out = await encodeInWorker({ width, height, fps: FPS, channels, sampleRate: sr, cues, cover, title: r.title, artist: r.artist ?? '', colors: PALETTES[recipe.palette as string] ?? PALETTES.night, short: true, clip });
+    const [out] = await Promise.all([encodeInWorker({ width, height, fps: FPS, channels, sampleRate: sr, cues, cover, title: r.title, artist: r.artist ?? '', colors: PALETTES[recipe.palette as string] ?? PALETTES.night, short: true, clip }), filming]);
     const old = useVideo.getState().url;
     if (old) URL.revokeObjectURL(old);
     useVideo.setState({ progress: null, url: URL.createObjectURL(new Blob([out.mp4 as BlobPart], { type: 'video/mp4' })) });
@@ -212,8 +216,8 @@ export interface ClipScene {
   notes: ReturnType<typeof clipNotes>;
   chords: ReturnType<typeof clipChords>;
   tracks: ReturnType<typeof clipTracks>;
-  /** camera: frames at CAMERA_FPS. */
-  camera?: { frames: ImageBitmap[]; fps: number };
+  /** camera: its frames come through `port`, one per video frame ({type:'frame', i, bitmap}, then {type:'end'}). */
+  camera?: { fps: number; port: MessagePort };
   /** before_after: the moment it changes side, and the two names. */
   split?: { at: number; a: string; b: string };
 }
@@ -229,6 +233,6 @@ function encodeInWorker(job: WorkerJob): Promise<{ mp4: Uint8Array; videoCodec: 
       else reject(new Error(m.message));
     };
     w.onerror = (e) => (w.terminate(), reject(new Error(e.message || 'the video worker stopped')));
-    w.postMessage(job, [job.cover, ...(job.clip?.camera?.frames ?? []), ...job.channels.map((c) => c.buffer)]);
+    w.postMessage(job, [job.cover, ...(job.clip?.camera ? [job.clip.camera.port] : []), ...job.channels.map((c) => c.buffer)]);
   });
 }

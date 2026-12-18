@@ -1,2 +1,19 @@
-/** Which frame shows at clip time t, in order and held at the ends. Pure. */
-export const frameIndex = (t: number, fps: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(t * fps)));
+// Camera frames for a clip (issues #39, #40). Pure.
+
+/** The centre of a frame with the clip's aspect (width/height). */
+export function centreCrop(w: number, h: number, aspect: number) {
+  const sw = Math.min(w, Math.round(h * aspect));
+  const sh = Math.min(h, Math.round(sw / aspect));
+  return { sx: Math.floor((w - sw) / 2), sy: Math.floor((h - sh) / 2), sw, sh };
+}
+
+/**
+ * Which clip frames a camera frame shown at `rel` seconds (from the clip's start) stands for, given the next
+ * clip frame still to send: every frame whose time has come. A slower camera repeats its frames, a faster one
+ * drops some — the clip keeps its own frame rate.
+ */
+export function framesDue(next: number, rel: number, fps: number, total: number): number[] {
+  const out: number[] = [];
+  for (let f = next; f < total && f / fps <= rel + 0.5 / fps; f++) out.push(f);
+  return out;
+}

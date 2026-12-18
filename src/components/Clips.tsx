@@ -1,12 +1,12 @@
 // Clips panel (C3.7): a 9:16 video from any part of the song. It exports the file: posting it is yours.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../i18n';
 import { useStore } from '../store';
 import { runCommand } from '../commands';
 import { useVideo } from '../publish/video';
 import { LOOKS, suggestClips, type ClipSource, type ClipSuggestion, type Look } from '../publish/clips';
 import { CLIP_PRESETS } from '../publish/platforms';
-import { startCameraTake, stopCameraTake } from '../publish/camera';
+import { chooseCamera, listCameras, setCameraPreview, startCameraTake, stopCameraTake, useCamera } from '../publish/camera';
 
 const notify = (e: unknown) => useStore.getState().notify((e as Error).message);
 
@@ -19,7 +19,6 @@ export function ClipsPanel() {
   const [title, setTitle] = useState('');
   const [seconds, setSeconds] = useState(20);
   const [preset, setPreset] = useState('tiktok');
-  const [filming, setFilming] = useState(false);
   const [suggested, setSuggested] = useState<ClipSuggestion[]>([]);
   const progress = useVideo((s) => s.progress);
   const url = useVideo((s) => s.url);
@@ -74,9 +73,7 @@ export function ClipsPanel() {
         <label className="pj-meta">
           <input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} /> {t('cl.loop')}
         </label>
-        <button className="btn" onClick={() => void (filming ? stopCameraTake().then(() => setFilming(false)) : startCameraTake().then(() => setFilming(true))).catch(notify)}>
-          {filming ? t('cl.stopCamera') : t('cl.camera')}
-        </button>
+        <CameraRow />
         <button className="btn" disabled={progress !== null} onClick={() => void Promise.resolve(make(sourceOf(source), look, title)).catch(notify)}>
           {progress !== null ? `${Math.round(progress * 100)}%` : t('cl.export')}
         </button>
@@ -102,6 +99,60 @@ export function ClipsPanel() {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+/**
+ * The camera for the camera look (issues #39, #40): which one, a live preview to frame yourself (the 9:16 the
+ * clip keeps is marked), and filming with the song.
+ */
+function CameraRow() {
+  const t = useT();
+  const { devices, deviceId, preview, filming } = useCamera();
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    void listCameras();
+    return () => void setCameraPreview(false);
+  }, []);
+  useEffect(() => {
+    if (ref.current) ref.current.srcObject = preview;
+  }, [preview]);
+  const settings = preview?.getVideoTracks()[0]?.getSettings();
+  return (
+    <div className="cam-row">
+      <select
+        className="pj-input"
+        aria-label={t('cl.cameraDevice')}
+        value={devices.some((d) => d.id === deviceId) ? deviceId! : ''}
+        disabled={filming}
+        onPointerDown={() => void (!devices.some((d) => d.label && !/^Camera \d+$/.test(d.label)) && listCameras(true))}
+        onChange={(e) => void chooseCamera(e.target.value || null).catch(notify)}
+      >
+        <option value="">{t('cl.defaultCamera')}</option>
+        {devices.map((d) => (
+          <option key={d.id} value={d.id}>{d.label}</option>
+        ))}
+      </select>
+      <div className="pj-actions">
+        <button className={`btn ${preview ? 'on' : ''}`} disabled={filming} onClick={() => void setCameraPreview(!preview).catch(notify)}>
+          {preview ? t('cl.hidePreview') : t('cl.showPreview')}
+        </button>
+        <button className={`btn ${filming ? 'on' : ''}`} onClick={() => void (filming ? stopCameraTake() : startCameraTake()).catch(notify)}>
+          {filming ? t('cl.stopCamera') : t('cl.camera')}
+        </button>
+      </div>
+      {preview && (
+        <div className="cam-preview">
+          <video ref={ref} autoPlay muted playsInline aria-label={t('cl.cameraPreview')} />
+          <div className="cam-frame" title={t('cl.cropHint')} />
+          {settings?.width && (
+            <span className="cam-info">
+              {settings.width}×{settings.height} · {Math.round(settings.frameRate ?? 0)} fps
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }
