@@ -312,9 +312,10 @@ tool(
   },
 );
 
-tool('transport', 'Control playback: play, stop, toggle or rewind. Optionally jump to from_bar first.', {
+tool('transport', 'Control playback: play, stop, toggle or rewind. Optionally jump to from_bar first. return_to_start turns on or off "return to start position on stop" (the playhead goes back to where play or record started, as in Cubase).', {
   action: z.enum(['play', 'stop', 'toggle', 'rewind']),
   from_bar: z.number().min(1).optional(),
+  return_to_start: z.boolean().optional(),
 });
 
 tool('set_loop', 'Set the cycle (loop) range in bars; end_bar is exclusive (1..5 loops bars 1-4).', {

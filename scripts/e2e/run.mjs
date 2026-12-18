@@ -16,6 +16,8 @@
 //   parts      — a cassette with parts: four voices found, stems in the player, muted and slowed
 //   devices    — a simulated sensor: connected, mapped, recorded as automation, undone
 //   clips      — a vertical clip from a track, in a perfect loop; suggestions; the old video unchanged
+//   takes      — recording audio as in a DAW (#35–#38, #41–#44): an input per track, the take drawn live, the old
+//                one silent under it, return to start, clip gain, take lanes and the comp
 //   library    — a local server is the browser's library: first-run copy, songs survive clearing the browser
 //   store      — the project library: two browsers, offline work, a conflict that loses nothing
 //   frozen     — a song with a native plugin opened in the browser plays its render cache, live and exported
@@ -3491,9 +3493,10 @@ tests.clips = async () => {
       await new Promise((r) => setTimeout(r, 2500));
       const take = await camera.stopCameraTake();
       const v = await commands.render_video({ source: { kind: 'range', from_bar: 1, to_bar: 2 }, look: 'camera', title: 'Live', max_seconds: 2 });
-      return { bytes: take.blob.size, w: v.width, s: v.seconds };
+      return { bytes: take.blob.size, w: v.width, s: v.seconds, tw: take.width, th: take.height };
     });
     check(cam.bytes > 1000 && cam.w === 1080, `a camera take becomes a clip (${cam.bytes} bytes filmed, ${cam.s} s)`);
+    check(cam.tw >= 1280, `the camera is filmed at its own HD, not a small portrait fallback (#40: ${cam.tw}×${cam.th})`);
     await wait(1000);
     const file = fs.readdirSync(dir).find((f) => f.endsWith('.mp4'));
     check(!!file && fs.statSync(path.join(dir, file)).size > 10000, `the file is saved (${file})`);
@@ -3501,6 +3504,112 @@ tests.clips = async () => {
     await b.close();
     srv.kill();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+tests.takes = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch(3, ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']);
+  try {
+    const p = await b.newPage();
+    await p.setViewport({ width: 1440, height: 900 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.keyboard.press('Space');
+    await wait(300);
+    // #36/#38: no names before the microphone is allowed; asked for, the inputs are listed without a reload.
+    const inputs = await p.evaluate(async () => {
+      const { commands, recording } = window.openband;
+      await commands.new_project({ name: 'Takes', bpm: 120, key: 'C' });
+      const before = recording.useRecSetup.getState().devices.length;
+      const ok = await recording.ensureInputAccess();
+      const vox = commands.add_track({ kind: 'audio', name: 'Vox' }).track_id;
+      const gtr = commands.add_track({ kind: 'audio', name: 'Gtr' }).track_id;
+      const d = recording.useRecSetup.getState().devices;
+      await commands.arm_track({ track_id: vox, input_device: d[0].label, armed: true });
+      await commands.arm_track({ track_id: gtr, input_device: d[1].label, armed: true });
+      const td = recording.useRecSetup.getState().trackDevice;
+      const r = await recording.recordFromMic({ mode: 'audio', bars: 1, startBeat: 4 });
+      const ids = (r.recorded ?? []).map((x) => x.track_id).sort().join();
+      recording.armTrack(gtr, null);
+      recording.armTrack(vox, null);
+      return { before, ok, n: d.length, own: td[vox] === d[0].id && td[gtr] === d[1].id, recorded: ids === [vox, gtr].sort().join(), vox };
+    });
+    check(inputs.before === 0 && inputs.ok && inputs.n >= 2, `the inputs are listed once the microphone is allowed, without reloading (#36, #38: ${inputs.n})`);
+    check(inputs.own && inputs.recorded, 'two tracks keep two different inputs and record together, one take each (#37)');
+    // #41/#42: over the clip, the old take is silent where the new one goes, and the new one grows on its track.
+    const live = await p.evaluate(async (vox) => {
+      const { engine, recording } = window.openband;
+      const job = recording.recordFromMic({ mode: 'audio', bars: 2, startBeat: 4, trackId: vox });
+      await new Promise((r) => setTimeout(r, 1500));
+      const covers = engine.covers.map((c) => [c.trackId === vox, c.from, c.to]);
+      const width = () => document.querySelector(`[data-track-id="${vox}"] .live-take`)?.getBoundingClientRect().width ?? 0;
+      const w = width();
+      await new Promise((r) => setTimeout(r, 900));
+      const w2 = width();
+      await job;
+      return { covers, w, w2, after: !!document.querySelector('.live-take'), left: engine.covers.length };
+    }, inputs.vox);
+    check(live.covers.length === 1 && live.covers[0][0] && live.covers[0][1] === 4 && live.covers[0][2] === 12, `while recording over a clip, it is silent from where the take goes (#41: ${JSON.stringify(live.covers)})`);
+    check(live.w > 10 && live.w2 > live.w && !live.after && live.left === 0, `the take shows on its track while it is recorded, growing (#42: ${Math.round(live.w)} → ${Math.round(live.w2)} px), and goes when it is stored`);
+    // #43: from bar 5 no clicks, and back to bar 5 on stop when asked.
+    await p.click('.t-return');
+    const back = await p.evaluate(async (vox) => {
+      const { engine, recording, commands, useStore } = window.openband;
+      engine.position = 16;
+      const t0 = performance.now();
+      const r = await recording.recordFromMic({ mode: 'audio', bars: 1, trackId: vox });
+      const ms = performance.now() - t0;
+      const at = engine.position;
+      engine.position = 8;
+      await commands.transport({ action: 'play' });
+      await new Promise((ok) => setTimeout(ok, 700));
+      await commands.transport({ action: 'stop' });
+      return { ms, at, at2: engine.position, start: useStore.getState().project.regions.find((x) => x.id === r.region_id).start };
+    }, inputs.vox);
+    check(back.start === 16 && back.ms < 3200, `recording from bar 5 starts there at once, no count-in (#43: ${Math.round(back.ms)} ms for a 2 s bar)`);
+    check(back.at === 16 && back.at2 === 8, `stop returns the playhead to where play or record started (#43: ${back.at}, ${back.at2})`);
+    await p.click('.t-return');
+    // #44: clip gain from the handle at the top of the clip.
+    const handle = await p.$(`[data-track-id="${inputs.vox}"] .clip-gain`);
+    const hb = await handle.boundingBox();
+    await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 + 24, { steps: 4 });
+    await p.mouse.up();
+    const gain = await p.evaluate(() => Math.min(...window.openband.useStore.getState().project.regions.filter((r) => r.audio).map((r) => r.audio.gain)));
+    check(Math.abs(20 * Math.log10(gain) + 6) < 0.6, `dragging a clip's top down lowers its gain (#44: ${(20 * Math.log10(gain)).toFixed(1)} dB)`);
+    // #35: three takes on one clip, lanes, a comp painted and picked.
+    const takes = await p.evaluate(async (vox) => {
+      const { recording, useStore } = window.openband;
+      await recording.recordFromMic({ mode: 'audio', bars: 2, startBeat: 4, trackId: vox });
+      useStore.getState().set({ zoom: 40 });
+      return useStore.getState().project.regions.filter((r) => r.trackId === vox).map((r) => `${r.start}/${r.length}/${r.takes?.length ?? 1}`).join(' ');
+    }, inputs.vox);
+    await p.click('.track-header .ms.lanes');
+    await wait(400);
+    const lanes = await p.$$('.lane-take');
+    const lb = await lanes[0].boundingBox();
+    await p.mouse.move(lb.x + 40 * 2 + 2, lb.y + 20);
+    await p.mouse.down();
+    await p.mouse.move(lb.x + 40 * 4 + 2, lb.y + 20, { steps: 4 });
+    await p.mouse.up();
+    await wait(1000);
+    const lb2 = await (await p.$$('.lane-take'))[1].boundingBox();
+    await p.mouse.click(lb2.x + 40 * 6, lb2.y + 20);
+    await wait(1000);
+    const made = await p.evaluate((vox) => {
+      const r = window.openband.useStore.getState().project.regions.find((x) => x.trackId === vox && x.comp);
+      if (!r) return null;
+      const name = (id) => r.takes.find((t) => t.id === id).name;
+      return { active: name(r.activeTakeId), segs: r.comp.segments.map((s) => `${s.from_beat}-${s.to_beat}:${name(s.take_id)}`).join(' ') };
+    }, inputs.vox);
+    check(lanes.length >= 3, `a clip recorded three times shows its take lanes (#35: ${takes} takes, ${lanes.length} lanes)`);
+    check(made?.active === 'Comp' && /2-4:Take 1/.test(made.segs) && /4-8:Take 2/.test(made.segs), `dragging on one take and clicking another builds the comp that plays (#35: ${made?.segs})`);
+  } finally {
+    await b.close();
+    srv.kill();
   }
 };
 

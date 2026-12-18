@@ -5434,6 +5434,10 @@ div.ca-steps {
   opacity: 0.85;
 }
 @media (max-width: 900px) {
+  /* No room in the transport: the preference stays as it was set (issue #43). */
+  .t-return {
+    display: none;
+  }
   .en-panel {
     grid-template-columns: 1fr;
   }
