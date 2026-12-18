@@ -523,10 +523,65 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
         <TakesBadge region={region} />
         <ContributionBadge region={region} />
       </div>
+      {region.audio && <ClipGainHandle region={region} />}
       {region.audio ? <AudioPreview region={region} /> : <RegionPreview region={region} drums={track.kind === 'drums'} />}
       <RegionFlags region={region} zoom={zoom} />
       <div className="region-trim" onPointerDown={(e) => startDrag(e, 'trim')} />
       <div className="region-resize" onPointerDown={(e) => startDrag(e, 'resize')} />
+    </div>
+  );
+}
+
+const GAIN_MIN_DB = -48;
+const GAIN_MAX_DB = 20 * Math.log10(2);
+const gainDb = (g: number) => (g > 0 ? Math.max(GAIN_MIN_DB, 20 * Math.log10(g)) : GAIN_MIN_DB);
+const fmtDb = (db: number) => (db <= GAIN_MIN_DB + 1e-9 ? '−∞ dB' : `${db > 0.05 ? '+' : db < -0.05 ? '−' : ''}${Math.abs(db).toFixed(1)} dB`);
+
+/**
+ * Issue #44, clip gain as in Cubase: the handle at the top of an audio clip, dragged up to raise the clip's
+ * level, down to lower it (0.25 dB per pixel; Shift for fine steps); double-click for 0 dB. The waveform
+ * follows. Up to +6 dB, down to silence.
+ */
+function ClipGainHandle({ region }: { region: Region }) {
+  const t = useT();
+  const gain = region.audio!.gain;
+  const [drag, setDrag] = useState(false);
+  const db = gainDb(gain);
+  const set = (g: number, history = false) => useStore.getState().commit((d) => {
+    const r = d.regions.find((x) => x.id === region.id);
+    if (r?.audio) r.audio.gain = g;
+  }, { history });
+  const onDown = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    useStore.getState().selectRegion(region);
+    useStore.getState().checkpoint();
+    const y0 = e.clientY;
+    const db0 = db;
+    setDrag(true);
+    const move = (ev: PointerEvent) => {
+      const next = Math.min(GAIN_MAX_DB, Math.max(GAIN_MIN_DB, db0 + (y0 - ev.clientY) * (ev.shiftKey ? 0.05 : 0.25)));
+      set(next <= GAIN_MIN_DB + 1e-9 ? 0 : Math.min(2, +(10 ** (next / 20)).toFixed(4)));
+    };
+    const up = () => {
+      setDrag(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const changed = Math.abs(db) > 0.05;
+  return (
+    <div
+      className={`clip-gain ${drag ? 'dragging' : ''} ${changed ? 'changed' : ''}`}
+      onPointerDown={onDown}
+      onDoubleClick={(e) => (e.stopPropagation(), useStore.getState().checkpoint(), set(1))}
+      title={t('arr.clipGain', { db: fmtDb(db) })}
+      aria-label={t('arr.clipGain', { db: fmtDb(db) })}
+    >
+      <span className="clip-gain-knob" />
+      {(drag || changed) && <span className="clip-gain-label">{fmtDb(db)}</span>}
     </div>
   );
 }
