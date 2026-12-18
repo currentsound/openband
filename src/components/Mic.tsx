@@ -4,10 +4,46 @@ import { useSession } from '../session/session';
 import { runCommand } from '../commands';
 import { useStore } from '../store';
 import { PRESETS } from '../audio/instruments';
-import { armTrack, listInputs, recordFromMic, setMicOffset, setPunch, stopMicRecording, useMic, useRecSetup, type MicMode } from '../recording';
+import { armTrack, ensureInputAccess, listInputs, recordFromMic, setMicOffset, setPunch, stopMicRecording, useMic, useRecSetup, type MicMode } from '../recording';
 import { BEATS_PER_BAR } from '../music';
 import { useT } from '../i18n';
 import * as I from './Icons';
+
+/**
+ * An input device menu. Opening it asks for the microphone when the browser doesn't let us name the inputs
+ * yet (issue #36); the list fills in as soon as access is given (issue #38). `value` '' is the default input.
+ */
+export function InputSelect({ value, onChange, defaultLabel, className }: { value: string; onChange: (id: string | null) => void; defaultLabel?: string; className?: string }) {
+  const t = useT();
+  const devices = useRecSetup((s) => s.devices);
+  const access = useRecSetup((s) => s.access);
+  useEffect(() => {
+    void listInputs();
+  }, []);
+  const ask = () => void (access !== 'granted' && ensureInputAccess());
+  return (
+    <select
+      className={className}
+      value={devices.some((d) => d.id === value) ? value : ''}
+      onPointerDown={ask}
+      onFocus={ask}
+      onChange={(e) => onChange(e.target.value || null)}
+      title={access === 'denied' ? t('rec.inputDenied') : access === 'unknown' ? t('rec.inputAsk') : undefined}
+    >
+      <option value="">{defaultLabel ?? t('rec.defaultInput')}</option>
+      {devices.map((d) => (
+        <option key={d.id} value={d.id}>
+          {d.label}
+        </option>
+      ))}
+      {access !== 'granted' && (
+        <option value="" disabled>
+          {access === 'denied' ? t('rec.inputDenied') : t('rec.inputAsk')}
+        </option>
+      )}
+    </select>
+  );
+}
 
 async function start(mode: MicMode) {
   const s = useStore.getState();
@@ -26,23 +62,13 @@ function RecordingSetup() {
   const setup = useRecSetup();
   const tracks = useStore((s) => s.project.tracks);
   const loop = useStore((s) => s.project.loop);
-  useEffect(() => {
-    void listInputs();
-  }, []);
   const armed = Object.entries(setup.armed).filter(([id]) => tracks.some((x) => x.id === id));
   const bar = (b: number) => b / BEATS_PER_BAR + 1;
   return (
     <div className="rec-setup">
       <label className="mic-row">
         <span>{t('rec.input')}</span>
-        <select value={setup.deviceId ?? ''} onChange={(e) => useRecSetup.setState({ deviceId: e.target.value || null })}>
-          <option value="">{t('rec.defaultInput')}</option>
-          {setup.devices.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.label}
-            </option>
-          ))}
-        </select>
+        <InputSelect value={setup.deviceId ?? ''} onChange={(id) => useRecSetup.setState({ deviceId: id })} />
       </label>
       {armed.length > 0 && (
         <div className="rec-armed">

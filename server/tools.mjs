@@ -833,9 +833,10 @@ tool('record_audio', 'Record from the user\'s microphone or audio interface, wit
   use_setup: z.boolean().optional(),
 }, { timeout: 600000 });
 
-tool('arm_track', 'Arm an audio track to record from an input channel of the audio interface (1-based; e.g. input 1 on Vocal, input 2 on Guitar): armed tracks record together with record_audio. armed=false disarms.', {
+tool('arm_track', 'Arm an audio track to record from an input channel of the audio interface (1-based; e.g. input 1 on Vocal, input 2 on Guitar): armed tracks record together with record_audio. input_device picks the device this track records from (its name, or part of it, as the returned inputs list shows; "default" for the default input): each track can use a different device, so a USB mic and an interface record at once. armed=false disarms.', {
   track_id: z.string(),
   input_channel: z.number().int().min(1).max(32).optional(),
+  input_device: z.string().optional(),
   armed: z.boolean().optional(),
 });
 

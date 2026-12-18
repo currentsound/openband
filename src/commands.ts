@@ -120,7 +120,7 @@ import { checkout, createBranch, diffVersions, listVersions, mergeBranch, saveVe
 import { MAX_ANNOTATION, checkTarget, matchesTarget } from './annotations';
 import { useTeachMode } from './events';
 import { clearReference, compareToReference, importReference } from './reference';
-import { armTrack, audioRegionToMidi, audioToMidi, recordFromMic, requestRecording, setPunch, useMic, useRecSetup } from './recording';
+import { armTrack, audioRegionToMidi, audioToMidi, deviceOf, ensureInputAccess, recordFromMic, requestRecording, setPunch, setTrackDevice, useMic, useRecSetup } from './recording';
 import { download, renderProject, WAV_BITS, WAV_RATES, type WavFormat } from './audio/render';
 import { PLATFORM_TARGETS, mergeMaster, type Platform } from './audio/master';
 import { fitLimiter, outOfReach } from './audio/fitLimiter';
@@ -2018,11 +2018,26 @@ export const commands: Record<string, (args: P) => unknown> = {
 
   // ---------- recording ----------
 
-  arm_track: ({ track_id, input_channel, armed }) => {
+  arm_track: async ({ track_id, input_channel, armed, input_device }) => {
     const t = requireTrack(st().project, track_id);
-    const a = armTrack(t.id, armed === false ? null : Number(input_channel ?? 1) - 1);
+    // Issue #37: each audio track can record from a device of its own (by name, as the inputs list shows it).
+    if (input_device !== undefined) {
+      if (t.kind !== 'audio') throw new Error('Only audio tracks record from an input');
+      if (input_device === '' || input_device === null || /^default$/i.test(String(input_device))) setTrackDevice(t.id, null);
+      else {
+        await ensureInputAccess();
+        const want = String(input_device).toLowerCase();
+        const devices = useRecSetup.getState().devices;
+        const d = devices.find((x) => x.id === input_device) ?? devices.find((x) => x.label.toLowerCase() === want) ?? devices.find((x) => x.label.toLowerCase().includes(want));
+        if (!d) throw new Error(`Input "${input_device}" not found. Inputs: ${devices.map((x) => x.label).join(', ') || 'none (the microphone is not allowed)'}`);
+        setTrackDevice(t.id, d.id);
+      }
+    }
+    const a = armed === false ? armTrack(t.id, null) : input_channel !== undefined || armed === true || input_device === undefined ? armTrack(t.id, Number(input_channel ?? 1) - 1) : useRecSetup.getState().armed;
+    const s = useRecSetup.getState();
     const tracks = st().project.tracks;
-    return { armed: Object.entries(a).map(([id, ch]) => ({ track_id: id, name: tracks.find((x) => x.id === id)?.name, input_channel: ch + 1 })) };
+    const label = (id: string) => s.devices.find((x) => x.id === deviceOf(s, id))?.label ?? 'default input';
+    return { armed: Object.entries(a).map(([id, ch]) => ({ track_id: id, name: tracks.find((x) => x.id === id)?.name, input_device: label(id), input_channel: ch + 1 })), inputs: s.devices.map((x) => x.label) };
   },
 
   set_punch: ({ enabled, in_bar, out_bar, pre_roll_bars }) => {

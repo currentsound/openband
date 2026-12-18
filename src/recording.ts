@@ -93,16 +93,87 @@ export interface RecSetup {
   monitor: boolean;
   /** Its level in the headphones, dB (voice: "more me"); listening only, never recorded. */
   monitorDb?: number;
+  /** Audio track → the input device it records from (issue #37); missing: `deviceId`. */
+  trackDevice: Record<string, string>;
+  /** Whether the browser lets us name the inputs (the microphone is allowed). */
+  access: 'unknown' | 'granted' | 'denied';
 }
-export const useRecSetup = create<RecSetup>(() => ({ deviceId: null, devices: [], armed: {}, punch: { enabled: false, inBeat: 0, outBeat: 8, preRollBars: 1 }, monitor: false }));
+export const useRecSetup = create<RecSetup>(() => ({ deviceId: null, devices: [], armed: {}, punch: { enabled: false, inBeat: 0, outBeat: 8, preRollBars: 1 }, monitor: false, trackDevice: loadTrackDevices(), access: 'unknown' }));
 
-/** The audio inputs (names appear once the user has allowed the microphone). */
+let watchingDevices = false;
+/**
+ * The audio inputs. The browser gives their names (and real ids) only once the microphone is allowed, so
+ * `access` says whether it is (issue #36). The list follows devices plugged in or out, and is read again
+ * after every permission prompt, without reloading the page (issue #38).
+ */
 export async function listInputs(): Promise<InputDevice[]> {
-  const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
-  const devices = all.filter((d) => d.kind === 'audioinput').map((d, i) => ({ id: d.deviceId, label: d.label || `Input ${i + 1}` }));
-  useRecSetup.setState({ devices });
-  return devices;
+  const md = navigator.mediaDevices;
+  if (md && !watchingDevices && typeof md.addEventListener === 'function') {
+    watchingDevices = true;
+    md.addEventListener('devicechange', () => void listInputs());
+  }
+  const all = (await md?.enumerateDevices?.().catch(() => [])) ?? [];
+  const inputs = all.filter((d) => d.kind === 'audioinput');
+  const named = inputs.some((d) => d.label);
+  // The "default" and "communications" entries (Chrome) repeat a device that is listed again: shown once, as the default input.
+  const devices = inputs.filter((d) => named ? d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications' : true).map((d, i) => ({ id: d.deviceId, label: d.label || `Input ${i + 1}` }));
+  useRecSetup.setState((s) => ({ devices: named ? devices : [], access: named ? 'granted' : s.access === 'denied' ? 'denied' : 'unknown' }));
+  return named ? devices : [];
 }
+
+let asking: Promise<boolean> | null = null;
+/**
+ * Make sure the inputs can be listed by name (issue #36): when they can't, ask for the microphone — the
+ * browser prompts — then list them again at once (issue #38). Resolves false when the user refuses.
+ */
+export function ensureInputAccess(): Promise<boolean> {
+  if (useRecSetup.getState().access === 'granted') return listInputs().then((d) => d.length > 0 || useRecSetup.getState().access === 'granted');
+  asking ??= (async () => {
+    try {
+      if ((await listInputs()).length) return true;
+      if (!navigator.mediaDevices?.getUserMedia) return false;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((tr) => tr.stop());
+      await listInputs();
+      return true;
+    } catch {
+      useRecSetup.setState({ access: 'denied' });
+      return false;
+    } finally {
+      asking = null;
+    }
+  })();
+  return asking;
+}
+
+const TRACK_DEVICES_KEY = 'openband.trackInputs';
+function loadTrackDevices(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(TRACK_DEVICES_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The input device one audio track records from (issue #37); null: the default input. Kept in this browser
+ * only (device ids belong to the machine), so a project opened elsewhere uses the default input.
+ */
+export function setTrackDevice(trackId: string, deviceId: string | null) {
+  const trackDevice = { ...useRecSetup.getState().trackDevice };
+  if (deviceId) trackDevice[trackId] = deviceId;
+  else delete trackDevice[trackId];
+  useRecSetup.setState({ trackDevice });
+  try {
+    localStorage.setItem(TRACK_DEVICES_KEY, JSON.stringify(trackDevice));
+  } catch {
+    // not persisted
+  }
+  return trackDevice;
+}
+
+/** The device a track records from: its own, else the default input chosen in the recording panel. */
+export const deviceOf = (s: Pick<RecSetup, 'trackDevice' | 'deviceId'>, trackId: string | undefined) => (trackId && s.trackDevice[trackId]) || s.deviceId || null;
 
 /** Arm an audio track to record input channel `channel` (null disarms). */
 export function armTrack(trackId: string, channel: number | null) {
@@ -163,48 +234,65 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   // Issue #11: without a track named or armed, an audio take goes on the selected audio track.
   const selected = getTrack(p, st.selectedTrackId);
   const fallback = o.trackId ?? (o.mode === 'audio' && selected?.kind === 'audio' ? selected.id : undefined);
-  const targets = armedTargets.length ? armedTargets.map(([trackId, channel]) => ({ trackId, channel })) : [{ trackId: fallback, channel: 0 }];
-  const channels = Math.max(...targets.map((t) => t.channel)) + 1;
+  const targets = (armedTargets.length ? armedTargets.map(([trackId, channel]) => ({ trackId, channel })) : [{ trackId: fallback, channel: 0 }]).map((x) => ({ ...x, deviceId: deviceOf(setup, x.trackId) }));
   const startBeat = Math.max(0, o.startBeat ?? Math.floor(engine.position / BEATS_PER_BAR) * BEATS_PER_BAR);
   const punch = useSetup && setup.punch.enabled ? setup.punch : null;
   const loopRec = useSetup && !punch && p.loop.enabled && o.bars === undefined;
   const plan = recordingPlan({ startBeat: loopRec ? p.loop.start : startBeat, bpm: p.bpm, punch, bars: o.bars });
   const spb = 60 / p.bpm;
   const ctx = Tone.getContext().rawContext as unknown as AudioContext;
-  const stream = await navigator.mediaDevices
-    .getUserMedia({ audio: { deviceId: setup.deviceId ? { exact: setup.deviceId } : undefined, channelCount: { ideal: channels }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
-    .catch((e) => {
-      throw new Error(`Microphone not available: ${(e as Error).message}`);
-    });
-  if (!loaded.has(ctx)) {
-    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
-    loaded.add(ctx);
+  // Issue #37: every device the armed tracks use is opened, each with the channels asked of it.
+  const deviceIds = [...new Set(targets.map((x) => x.deviceId))];
+  const inputs: { deviceId: string | null; stream: MediaStream; source: MediaStreamAudioSourceNode; node: AudioWorkletNode; chunks: { t: number; d: Float32Array[] }[] }[] = [];
+  const closeInputs = () => inputs.forEach((i) => (i.stream.getTracks().forEach((tr) => tr.stop()), i.source.disconnect(), i.node.disconnect()));
+  try {
+    for (const deviceId of deviceIds) {
+      const channels = Math.max(...targets.filter((x) => x.deviceId === deviceId).map((x) => x.channel)) + 1;
+      const stream = await navigator.mediaDevices
+        .getUserMedia({ audio: { deviceId: deviceId ? { exact: deviceId } : undefined, channelCount: { ideal: channels }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+        .catch((e) => {
+          throw new Error(`Microphone not available: ${(e as Error).message}`);
+        });
+      if (!loaded.has(ctx)) {
+        await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+        loaded.add(ctx);
+      }
+      const source = ctx.createMediaStreamSource(stream);
+      const node = new AudioWorkletNode(ctx, 'openband-recorder', { channelCount: channels, channelCountMode: 'explicit', channelInterpretation: 'discrete' });
+      inputs.push({ deviceId, stream, source, node, chunks: [] });
+    }
+  } catch (e) {
+    closeInputs();
+    throw e;
   }
-  const source = ctx.createMediaStreamSource(stream);
-  const node = new AudioWorkletNode(ctx, 'openband-recorder', { channelCount: channels, channelCountMode: 'explicit', channelInterpretation: 'discrete' });
+  // Allowed now: the inputs get their names in the menus without reloading (issue #38).
+  void listInputs();
   const sink = ctx.createGain();
   sink.gain.value = 0;
-  source.connect(node);
-  node.connect(sink).connect(ctx.destination);
+  sink.connect(ctx.destination);
+  for (const i of inputs) i.source.connect(i.node).connect(sink);
   // Optional input monitoring, with a word about its latency.
   let monitorGain: GainNode | null = null;
   let stopMonitorWatch: (() => void) | undefined;
   if (setup.monitor) {
     monitorGain = ctx.createGain();
     monitorGain.gain.value = 10 ** ((setup.monitorDb ?? 0) / 20);
-    source.connect(monitorGain).connect(ctx.destination);
+    for (const i of inputs) i.source.connect(monitorGain);
+    monitorGain.connect(ctx.destination);
     const g = monitorGain;
     stopMonitorWatch = useRecSetup.subscribe((s) => g.gain.setTargetAtTime(10 ** ((s.monitorDb ?? 0) / 20), ctx.currentTime, 0.02));
     const lat = monitorLatency(ctx.baseLatency || 0, ctx.outputLatency || 0);
     if (lat.noticeable) st.notify(t('rec.monitorLatency', { ms: lat.ms }));
   }
-  const chunks: { t: number; d: Float32Array[] }[] = [];
-  node.port.onmessage = (ev) => {
-    chunks.push(ev.data);
-    let s = 0;
-    for (const x of (ev.data.d as Float32Array[])[0]) s += x * x;
-    useMic.setState({ level: Math.min(1, Math.sqrt(s / 2048) * 4) });
-  };
+  inputs.forEach((input, k) => {
+    input.node.port.onmessage = (ev) => {
+      input.chunks.push(ev.data);
+      if (k) return;
+      let s = 0;
+      for (const x of (ev.data.d as Float32Array[])[0]) s += x * x;
+      useMic.setState({ level: Math.min(1, Math.sqrt(s / 2048) * 4) });
+    };
+  });
 
   // Count-in (or pre-roll), then the transport from where the plan says. A punch ignores the song's loop.
   useMic.setState({ state: 'countin', mode: o.mode, error: null });
@@ -244,25 +332,25 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
   engine.metronomeForced = false;
   transport.loop = loopWas;
   useStore.getState().set({ isPlaying: false });
-  stream.getTracks().forEach((tr) => tr.stop());
-  source.disconnect();
-  node.disconnect();
+  closeInputs();
+  sink.disconnect();
   monitorGain?.disconnect();
   stopMonitorWatch?.();
   session = null;
   useMic.setState({ state: 'processing', level: 0 });
 
   try {
-    if (!chunks.length) throw new Error('No audio came from the microphone');
+    if (inputs.some((i) => !i.chunks.length)) throw new Error('No audio came from the microphone');
     // Sound that reached the speakers at t0 comes back through the mic `latency` later.
     const latency = (ctx.outputLatency || 0) + (ctx.baseLatency || 0) + useMic.getState().offsetMs / 1000;
     const lead = punch ? FADE : 0;
-    const fromS = Math.max(0, Math.round((recordFrom - lead + latency - chunks[0].t) * ctx.sampleRate));
     // The spoken spans on the context's clock, with 50 ms of margin each side.
     const stamp = ctx.getOutputTimestamp?.();
     const toCtx = (perf: number) => (stamp?.contextTime ?? ctx.currentTime) + (perf - (stamp?.performanceTime ?? performance.now())) / 1000;
     const spoken = spokenSpans.splice(0).map((s) => ({ from: toCtx(s.from) - 0.05, to: toCtx(s.to) + 0.05 }));
-    const channelPcm = (c: number) => {
+    const channelPcm = (deviceId: string | null, c: number) => {
+      const chunks = inputs.find((i) => i.deviceId === deviceId)!.chunks;
+      const fromS = Math.max(0, Math.round((recordFrom - lead + latency - chunks[0].t) * ctx.sampleRate));
       const all = new Float32Array(chunks.length * 2048);
       chunks.forEach((ch, i) => all.set(ch.d[Math.min(c, ch.d.length - 1)], i * 2048));
       const toS = Math.min(all.length, endTime === Infinity ? all.length : Math.round((endTime + latency - chunks[0].t) * ctx.sampleRate));
@@ -277,7 +365,7 @@ export async function recordFromMic(o: RecordOptions): Promise<RecordResult> {
       let first: { region: Region; seconds: number } | null = null;
       const n0 = p.regions.filter((r) => r.audio).length;
       for (const [k, target] of targets.entries()) {
-        const pcm = channelPcm(target.channel);
+        const pcm = channelPcm(target.deviceId, target.channel);
         if (pcm.length < ctx.sampleRate * 0.1) throw new Error('The recording is too short');
         const track = target.trackId ? getTrack(useStore.getState().project, target.trackId) : undefined;
         const name = `Recording ${n0 + k + 1}${targets.length > 1 ? ` (in ${target.channel + 1})` : ''}.wav`;

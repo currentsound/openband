@@ -1,6 +1,6 @@
 import { useDevices } from '../firstRun';
 import { runCommand } from '../commands';
-import { useEffect, type CSSProperties } from 'react';
+import { type CSSProperties } from 'react';
 import type { Track } from '../types';
 import { getTrack, useStore } from '../store';
 import { PRESETS, customInstruments, findInstrument } from '../audio/instruments';
@@ -15,7 +15,8 @@ import { categoryLabel, presetDescription, useT } from '../i18n';
 import { setLowLatency, useLowLatency } from '../lowLatency';
 import { desktopNative, useNativeStatus } from '../audio/native';
 import { engine } from '../audio/engine';
-import { armTrack, listInputs, useMic, useRecSetup } from '../recording';
+import { armTrack, setTrackDevice, useMic, useRecSetup } from '../recording';
+import { InputSelect } from './Mic';
 import { followsTempo, outOfSync } from '../audio/clipEdit';
 import { toggleRecord } from './Toolbar';
 
@@ -148,9 +149,6 @@ function AudioInRow({ track }: { track: Track }) {
   const setup = useRecSetup();
   const mic = useMic((m) => m.state);
   const ch = setup.armed[track.id];
-  useEffect(() => {
-    void listInputs();
-  }, []);
   const record = () => {
     useStore.getState().set({ selectedTrackId: track.id });
     void toggleRecord();
@@ -159,14 +157,8 @@ function AudioInRow({ track }: { track: Track }) {
     <div className="audio-in">
       <label className="midi-in">
         <span>{t('rec.input')}</span>
-        <select value={setup.deviceId ?? ''} onChange={(e) => useRecSetup.setState({ deviceId: e.target.value || null })}>
-          <option value="">{t('rec.defaultInput')}</option>
-          {setup.devices.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.label}
-            </option>
-          ))}
-        </select>
+        {/* Issue #37: this track's own device; the others keep theirs. */}
+        <InputSelect value={setup.trackDevice[track.id] ?? ''} onChange={(id) => setTrackDevice(track.id, id)} defaultLabel={t('rec.trackDefaultInput')} />
         <select value={ch ?? 0} onChange={(e) => armTrack(track.id, Number(e.target.value))} title={t('rec.channelHint')}>
           {Array.from({ length: 8 }, (_, i) => (
             <option key={i} value={i}>
