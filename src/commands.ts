@@ -17,11 +17,11 @@ import { listProjects, moveProject, openProject, storeStatus } from './storage/s
 import { channelMap } from './midiRouting';
 import { implied, wouldLoop } from './routing';
 import { quantizeNotes, moved as movedNotes } from './quantize';
-import type { Note, Project, Region, Track, TrackKind } from './types';
+import type { Note, Project, Region, Take, Track, TrackKind } from './types';
 import { markFirstExport } from './firstRun';
 import { BEATS_PER_BAR, KEYS, clamp, keyInterval, normalizeKey, drumByPitch, noteName, parseChord, parsePitch, uid, VOLUME_MAX } from './music';
 import { PRESETS, customInstruments, findInstrument } from './audio/instruments';
-import { getBuffer, importSample, useSamples } from './audio/samples';
+import { encodeMonoWav, getBuffer, importSample, useSamples } from './audio/samples';
 import { normalizeFx } from './audio/fx';
 import { AUTO_PARAMS, FX_PARAMS, hasAutomation, isAutomated, lanesOf, mix, parseTargetKey, pointsOf, setPoints, targetKey, targetRange } from './automation';
 import type { Annotation, AutoTarget } from './types';
@@ -48,7 +48,8 @@ import type { Severity } from './types';
 import { addAudioRegion, guessDrumPads, instrumentFromSoundFont, openSoundFont, rootFor, spreadZones } from './importers';
 import { emptyProject, enterAiCommand, exitAiCommand, isAiCommand, getRegion, getTrack, makeTrack, projectEnd, useStore } from './store';
 import { engine } from './audio/engine';
-import { checkSegments, compNotes, nextTakeName, withTakes, type CompSegment } from './takes';
+import { checkSegments, compAudioPcm, compNotes, nextTakeName, withTakes, type CompSegment, type PcmSource } from './takes';
+import { needsProcessing } from './audio/processed';
 import { startABTest } from './abtest';
 import { readMeter, resetMeters } from './audio/meters';
 import { targetStatus } from './analysis/liveLoudness';
@@ -355,6 +356,48 @@ async function beforeAfter(s: { proposal?: number; a?: string; b?: string }) {
   if (s.proposal !== undefined && !x) throw new Error(`Proposal #${s.proposal} not found`);
   const [a, b] = await Promise.all([getSnapshot(x?.baseVersionId ?? String(s.a)), getSnapshot(x?.headVersionId ?? String(s.b))]);
   return { a, b, labels: ['Before', 'After'] as [string, string] };
+}
+
+/**
+ * Issue #35: an audio comp, as on Cubase's lanes. The segments (beats from the region's start) say which take
+ * plays where; their audio is joined with 10 ms equal-power crossfades into the region's "Comp" take (made
+ * once, then rebuilt in place on every change, keeping its clip gain), made active. The takes are untouched.
+ */
+async function compAudioTakes(r: Region, segments: CompSegment[], name?: unknown) {
+  const p = st().project;
+  const { takes } = withTakes(r, Date.now(), () => uid('take'));
+  const compId = r.comp && takes.some((t) => t.id === r.comp!.takeId) ? r.comp.takeId : null;
+  const sourcesOf = takes.filter((t) => t.id !== compId);
+  const segs = checkSegments(segments, sourcesOf, r.length);
+  const sources: Record<string, PcmSource> = {};
+  let sr = 0;
+  for (const id of new Set(segs.map((g) => g.take_id))) {
+    const take = sourcesOf.find((t) => t.id === id)!;
+    if (!take.audio) throw new Error(`Take "${take.name}" has no audio`);
+    if (needsProcessing(take.audio, p.bpm)) throw new Error(`Take "${take.name}" is stretched to the tempo: comping needs takes at the tempo they were recorded at`);
+    const buf = getBuffer(take.audio.sampleId);
+    if (!buf) throw new Error(`The audio of take "${take.name}" is not loaded`);
+    const pcm = new Float32Array(buf.length);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const ch = buf.getChannelData(c);
+      for (let i = 0; i < pcm.length; i++) pcm[i] += ch[i] / buf.numberOfChannels;
+    }
+    sources[id] = { pcm, sampleRate: buf.sampleRate, offset: take.audio.offset, gain: take.audio.gain };
+    sr ||= buf.sampleRate;
+  }
+  const pcm = compAudioPcm(sources, segs, p.bpm, sr, r.length, 0.01);
+  const info = await importSample(encodeMonoWav(pcm, sr), `${r.name} - comp.wav`);
+  const old = compId ? takes.find((t) => t.id === compId) : undefined;
+  const audio = { sampleId: info.id, offset: 0, gain: old?.audio?.gain ?? 1, stretch: { mode: 'off' as const, originalBpm: p.bpm } };
+  const comp: Take = old ? { ...old, audio, name: name ? String(name) : old.name } : { id: uid('take'), name: String(name ?? 'Comp'), notes: [], audio, createdAt: Date.now(), author: (isAiCommand() ? 'ai' : 'user') as 'ai' | 'user' };
+  st().commit((d) => {
+    const x = d.regions.find((y) => y.id === r.id)!;
+    x.takes = old ? takes.map((t) => (t.id === comp.id ? comp : t)) : [...takes, comp];
+    x.activeTakeId = comp.id;
+    x.audio = { ...audio };
+    x.comp = { takeId: comp.id, segments: segs.map((g) => ({ ...g })) };
+  }, { label: 'Comp' });
+  return { region_id: r.id, take_id: comp.id, name: comp.name, audio: true, segments: segs.map((g) => ({ ...g, take: sourcesOf.find((t) => t.id === g.take_id)!.name })) };
 }
 
 export const commands: Record<string, (args: P) => unknown> = {
@@ -1629,14 +1672,16 @@ export const commands: Record<string, (args: P) => unknown> = {
       x.activeTakeId = active.id;
       x.notes = active.notes.map((n) => ({ ...n }));
       if (active.audio) x.audio = { ...active.audio };
+      // A comp that used the take keeps its audio as a plain take, but can't be edited on the lanes any more.
+      if (x.comp && (x.comp.takeId === take_id || x.comp.segments.some((g) => g.take_id === take_id))) delete x.comp;
     });
     return { region_id: r.id, deleted: take_id, active_take_id: active.id };
   },
 
   comp_takes: ({ region_id, segments, name }) => {
     const r = requireRegion(st().project, region_id);
-    if (r.audio) throw new Error('Comping works on MIDI takes');
     if (!r.takes?.length) throw new Error('This region has no takes');
+    if (r.audio) return compAudioTakes(r, (segments ?? []) as CompSegment[], name);
     const { takes } = withTakes(r, Date.now(), () => uid('take'));
     const segs = checkSegments((segments ?? []) as CompSegment[], takes, r.length);
     const notes = compNotes(takes, segs, () => uid('n'));

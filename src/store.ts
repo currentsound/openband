@@ -75,6 +75,8 @@ interface State {
   pluginWindow: { trackId: string; slotId: string | null } | null;
   /** Open automation lanes: track id → target key shown ("mix:volume", "fx:eq.midFreq"…). */
   automationLanes: Record<string, string>;
+  /** Audio tracks with their take lanes open (issue #35). */
+  takeLanes: Record<string, boolean>;
 
   octave: number;
   velocity: number;
@@ -145,6 +147,7 @@ export const useStore = create<State>((set, get) => ({
   bottom: 'smart',
   zoom: 34,
   automationLanes: {},
+  takeLanes: {},
   pluginWindow: null,
 
   octave: 4,

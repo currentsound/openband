@@ -650,7 +650,7 @@ tool('set_active_take', 'Make a take the one that plays (by id or name).', { reg
 
 tool('delete_take', 'Delete a take from a region.', { region_id: z.string(), take_id: z.string() });
 
-tool('comp_takes', 'Build a "Comp" take from stretches of several takes: segments [{from_beat, to_beat, take_id}] in beats from the region start, non-overlapping. Notes are cut at the segment boundaries. The comp becomes active.', {
+tool('comp_takes', 'Build a "Comp" take from stretches of several takes: segments [{from_beat, to_beat, take_id}] in beats from the region start, non-overlapping. MIDI: notes are cut at the segment boundaries. Audio (as on Cubase\'s lanes): each stretch plays from its take, joined with 10 ms crossfades, silence where no segment is; calling it again on the same region rebuilds the same Comp take. The comp becomes active. To use one whole take, set_active_take is enough.', {
   region_id: z.string(),
   segments: z.array(z.object({ from_beat: z.number().min(0), to_beat: z.number().min(0), take_id: z.string() })).min(1),
   name: z.string().optional(),

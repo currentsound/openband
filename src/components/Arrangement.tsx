@@ -2,6 +2,7 @@ import { RegionFlags, RulerFlags } from './Flubs';
 import { ContributionBadge } from './Ensemble';
 import { useEnsemble } from '../ensemble/engines';
 import { armTrack, useLiveTakes, useRecSetup } from '../recording';
+import { LanesButton, TakeLanes } from './TakeLanes';
 import { runCommand } from '../commands';
 import { snapFor, toggleSnap, useSnap } from '../ui/regionEdit';
 import { followsTempo, outOfSync, trimRegionStart } from '../audio/clipEdit';
@@ -336,6 +337,7 @@ const TrackRow = memo(function TrackRow({ track, regions }: { track: Track; regi
         {track.kind === 'audio' && <LiveTakeView trackId={track.id} zoom={zoom} />}
       </div>
     </div>
+    <TakeLanes track={track} />
     {laneOpen && <AutomationLane track={track} />}
     <LyricsLane track={track} />
     </>
@@ -420,6 +422,7 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
           A
         </button>
         {track.kind === 'audio' && <ArmButton trackId={track.id} />}
+        {track.kind === 'audio' && <LanesButton track={track} />}
         {track.kind === 'audio' && <SyncButton trackId={track.id} />}
         {track.kind !== 'bus' && <button
           className="ms gen"

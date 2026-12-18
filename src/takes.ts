@@ -91,3 +91,71 @@ export function shuffled<T>(xs: T[], rnd: () => number = Math.random): T[] {
   }
   return a;
 }
+
+// ---------------------------------------------------------------- audio comping on lanes (issue #35)
+
+/** A take's audio as the comp reads it: its samples (mono), where the region starts in them, its gain. */
+export interface PcmSource {
+  pcm: Float32Array;
+  sampleRate: number;
+  /** Seconds into the samples where the region starts. */
+  offset: number;
+  gain: number;
+}
+
+/**
+ * The comp's audio: each segment from its take, joined to the next by an equal-power crossfade of `fade`
+ * seconds centred on the cut (a segment with no neighbour starts or ends sharp). Where no segment is, silence.
+ */
+export function compAudioPcm(sources: Record<string, PcmSource>, segments: CompSegment[], bpm: number, sr: number, lengthBeats: number, fade = 0.01): Float32Array {
+  const spb = 60 / bpm;
+  const n = Math.max(1, Math.round(lengthBeats * spb * sr));
+  const out = new Float32Array(n);
+  const h = Math.max(1, Math.round((fade * sr) / 2));
+  const read = (src: PcmSource, i: number) => {
+    const j = (src.offset + i / sr) * src.sampleRate;
+    const k = Math.floor(j);
+    if (k < 0 || k >= src.pcm.length) return 0;
+    const a = src.pcm[k];
+    const b = k + 1 < src.pcm.length ? src.pcm[k + 1] : 0;
+    return (a + (b - a) * (j - k)) * src.gain;
+  };
+  const near = (x: number, y: number) => Math.abs(x - y) < 1e-6;
+  segments.forEach((s, idx) => {
+    const src = sources[s.take_id];
+    if (!src) return;
+    const a = Math.round(s.from_beat * spb * sr);
+    const b = Math.min(n, Math.round(s.to_beat * spb * sr));
+    const joinIn = idx > 0 && near(segments[idx - 1].to_beat, s.from_beat);
+    const joinOut = idx < segments.length - 1 && near(segments[idx + 1].from_beat, s.to_beat);
+    const from = Math.max(0, joinIn ? a - h : a);
+    const to = Math.min(n, joinOut ? b + h : b);
+    for (let i = from; i < to; i++) {
+      let w = 1;
+      if (joinIn && i < a + h) w *= Math.sin((((i - (a - h) + 0.5) / (2 * h)) * Math.PI) / 2);
+      if (joinOut && i >= b - h) w *= Math.cos((((i - (b - h) + 0.5) / (2 * h)) * Math.PI) / 2);
+      out[i] += read(src, i) * w;
+    }
+  });
+  return out;
+}
+
+/** The comp with [from, to) given to `takeId`: what it covers is cut out of the others; the other cuts stay. */
+export function paintSegment(segments: CompSegment[], from: number, to: number, takeId: string): CompSegment[] {
+  const a = Math.min(from, to);
+  const b = Math.max(from, to);
+  if (!(b > a)) return segments.map((s) => ({ ...s }));
+  const rest = segments.flatMap((s) => (s.to_beat <= a || s.from_beat >= b ? [{ ...s }] : [...(s.from_beat < a ? [{ ...s, to_beat: a }] : []), ...(s.to_beat > b ? [{ ...s, from_beat: b }] : [])]));
+  return [...rest, { from_beat: a, to_beat: b, take_id: takeId }].sort((x, y) => x.from_beat - y.from_beat);
+}
+
+/** Click on a take's lane at `beat`: the segment there (between two cuts) now plays from that take. */
+export function pickSegment(segments: CompSegment[], beat: number, takeId: string): CompSegment[] {
+  const s = segments.find((x) => beat >= x.from_beat && beat < x.to_beat);
+  return s ? paintSegment(segments, s.from_beat, s.to_beat, takeId) : segments.map((x) => ({ ...x }));
+}
+
+/** Cut the comp at `beat` without changing what plays (Cubase's cut on the lanes): two segments from one. */
+export function cutSegment(segments: CompSegment[], beat: number): CompSegment[] {
+  return segments.flatMap((s) => (beat > s.from_beat + 1e-6 && beat < s.to_beat - 1e-6 ? [{ ...s, to_beat: beat }, { ...s, from_beat: beat }] : [{ ...s }]));
+}

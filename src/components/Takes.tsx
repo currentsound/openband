@@ -8,6 +8,7 @@ import { cancelABTest, choose, dismissAB, finishABTest, useAB } from '../abtest'
 import { useT } from '../i18n';
 import * as I from './Icons';
 import { takeOf } from '../flubs';
+import { Waveform } from './Audio';
 
 export const useTakesUI = create<{ regionId: string | null }>(() => ({ regionId: null }));
 
@@ -56,6 +57,7 @@ export function TakesDialog() {
   const regionId = useTakesUI((s) => s.regionId);
   const region = useStore((s) => s.project.regions.find((r) => r.id === regionId));
   const allFlubs = useStore((s) => s.project.flubs);
+  const bpm = useStore((s) => s.project.bpm);
   const [segs, setSegs] = useState<Seg[]>([]);
   const [pick, setPick] = useState<string[]>([]);
   const t = useT();
@@ -65,7 +67,8 @@ export function TakesDialog() {
 
   // Drag on a take row to give that stretch of the region to that take (whole beats).
   const startComp = (e: React.PointerEvent<HTMLDivElement>, takeId: string) => {
-    if (region.audio) return;
+    // Audio takes comp too (issue #35), but not into the comp they made.
+    if (region.comp?.takeId === takeId) return;
     const box = e.currentTarget.getBoundingClientRect();
     const beatAt = (x: number) => Math.max(0, Math.min(region.length, Math.round(((x - box.left) / box.width) * region.length)));
     const a = beatAt(e.clientX);
@@ -122,7 +125,7 @@ export function TakesDialog() {
                 )}
               </button>
               <div className="take-lane" onPointerDown={(e) => startComp(e, tk.id)}>
-                {!tk.audio && <Mini take={tk} length={region.length} />}
+                {tk.audio ? <Waveform sampleId={tk.audio.sampleId} offset={tk.audio.offset} seconds={(region.length * 60) / bpm} gain={tk.audio.gain} className="take-wave" /> : <Mini take={tk} length={region.length} />}
                 {flubs
                   .filter((f) => takeOf(f, region) === tk.id)
                   .map((f) => (
@@ -140,7 +143,7 @@ export function TakesDialog() {
             </div>
           ))}
         </div>
-        {!region.audio && (
+        {(
           <div className="comp-strip">
             {segs.map((s, i) => (
               <div key={i} style={{ left: `${(s.from / region.length) * 100}%`, width: `${((s.to - s.from) / region.length) * 100}%`, background: colorOf(s.takeId) }} />

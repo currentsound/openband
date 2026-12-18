@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note, Region, Take } from './types';
-import { checkSegments, compNotes, nextTakeName, shuffled, takesFromPasses, withTakes } from './takes';
+import { checkSegments, compAudioPcm, compNotes, cutSegment, nextTakeName, paintSegment, pickSegment, shuffled, takesFromPasses, withTakes } from './takes';
 
 let k = 0;
 const id = () => `id${++k}`;
@@ -61,5 +61,45 @@ describe('takes', () => {
     const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     const out = shuffled(['a', 'b', 'c', 'd'], rnd);
     expect([...out].sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
+});
+
+describe('audio comping on lanes (issue #35)', () => {
+  const seg = (from_beat: number, to_beat: number, take_id: string) => ({ from_beat, to_beat, take_id });
+  it('painting a range gives it to that take and keeps the cuts around it', () => {
+    const all = [seg(0, 16, 'a')];
+    const one = paintSegment(all, 4, 8, 'b');
+    expect(one).toEqual([seg(0, 4, 'a'), seg(4, 8, 'b'), seg(8, 16, 'a')]);
+    // dragged right to left: the same
+    expect(paintSegment(all, 8, 4, 'b')).toEqual(one);
+    // a click on take c inside the second segment takes that whole segment
+    expect(pickSegment(one, 5, 'c')).toEqual([seg(0, 4, 'a'), seg(4, 8, 'c'), seg(8, 16, 'a')]);
+    // a cut splits without changing what plays
+    expect(cutSegment(one, 12)).toEqual([seg(0, 4, 'a'), seg(4, 8, 'b'), seg(8, 12, 'a'), seg(12, 16, 'a')]);
+    expect(pickSegment(cutSegment(one, 12), 13, 'c')).toEqual([seg(0, 4, 'a'), seg(4, 8, 'b'), seg(8, 12, 'a'), seg(12, 16, 'c')]);
+  });
+  it('the audio comp plays each segment from its take, with an equal-power crossfade at the cut', () => {
+    const sr = 1000;
+    const bpm = 60; // a beat is a second
+    const a = { pcm: new Float32Array(4000).fill(0.5), sampleRate: sr, offset: 0, gain: 1 };
+    const b = { pcm: new Float32Array(4000).fill(-0.5), sampleRate: sr, offset: 0, gain: 2 };
+    const out = compAudioPcm({ a, b }, [seg(0, 2, 'a'), seg(2, 4, 'b')], bpm, sr, 4, 0.02);
+    expect(out.length).toBe(4000);
+    expect(out[500]).toBeCloseTo(0.5);
+    expect(out[3500]).toBeCloseTo(-1); // b's own gain
+    // the cut at 2 s: 10 ms each side, the power of the two weights sums to 1
+    expect(out[1989]).toBeCloseTo(0.5);
+    expect(out[2010]).toBeCloseTo(-1);
+    // in the middle of the fade both are heard at about 0.707 each (equal power, not equal gain)
+    expect(out[2000]).toBeCloseTo(0.5 * Math.cos(((10.5 / 20) * Math.PI) / 2) - 1 * Math.sin(((10.5 / 20) * Math.PI) / 2), 5);
+  });
+  it('reads a take from where the region starts in it, at another sample rate, and leaves gaps silent', () => {
+    const pcm = new Float32Array(2000);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = i / 2000;
+    const src = { pcm, sampleRate: 2000, offset: 0.25, gain: 1 };
+    const out = compAudioPcm({ s: src }, [seg(0, 0.5, 's')], 60, 1000, 1, 0.01);
+    expect(out[0]).toBeCloseTo(0.25, 3);
+    expect(out[400]).toBeCloseTo(0.65, 3);
+    expect(out[700]).toBe(0);
   });
 });
