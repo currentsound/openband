@@ -172,6 +172,61 @@ function draw(ctx, t, s) {
       ctx.save(); ctx.beginPath(); ctx.rect(x0, 950, w * grow, 110); ctx.clip(); wave(x0, 1005, 40, 4.2, '#ffd3d8', 1); ctx.restore();
       ctx.fillStyle = Math.sin(t * 5) > 0 ? '#fff' : '#ffb3bb'; ctx.font = '800 36px Inter, sans-serif'; ctx.fillText('● REC', x0 + 16, 940);
     },
+    code() {
+      // Lines of code typed one by one; each becomes a track whose notes pulse in time; the intensity rises and brings the last layers in.
+      const x0 = 110, x1 = W - 110, w = x1 - x0;
+      const lines = [
+        ['kick', 'drums("bd*4")', '#ffb84d', [0, 0.25, 0.5, 0.75], 0],
+        ['snare', 'drums("~ sd ~ sd")', '#ff7a59', [0.25, 0.75], 0],
+        ['bass', 'note("a1 ~ c2 e2")', '#3ddc97', [0, 0.5, 0.625, 0.75], 0],
+        ['keys', 'chord("<Am F C G>")', '#3cc8ff', [0], 0.3],
+        ['lead', 'note("e5 c5 a4").from(.6)', '#b14cff', [0, 0.125, 0.375, 0.5, 0.875], 0.6],
+      ];
+      const k = t % 10;
+      const typed = Math.min(lines.length, k / 1.1);
+      const intensity = Math.min(1, Math.max(0, (k - 5.5) / 3));
+      // The editor.
+      ctx.fillStyle = '#0b0c10'; ctx.beginPath(); ctx.roundRect(x0, 240, w, 330, 22); ctx.fill();
+      ctx.font = '600 34px Menlo, monospace'; ctx.textAlign = 'left';
+      lines.forEach(([name, src, c], i) => {
+        const shown = Math.max(0, Math.min(1, typed - i));
+        if (shown <= 0) return;
+        const text = `${name} = ${src}`;
+        const n = Math.round(text.length * shown);
+        const y = 296 + i * 60;
+        ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fillText(String(i + 1), x0 + 22, y);
+        ctx.fillStyle = c; ctx.fillText(text.slice(0, Math.min(n, name.length)), x0 + 70, y);
+        ctx.fillStyle = '#e8e6ff'; ctx.fillText(text.slice(name.length, n), x0 + 70 + ctx.measureText(name).width, y);
+        if (shown < 1 && Math.sin(t * 12) > 0) { ctx.fillStyle = '#ffd84d'; ctx.fillRect(x0 + 72 + ctx.measureText(text.slice(0, n)).width, y - 30, 4, 38); }
+      });
+      // The tracks, one per line, beating in time.
+      const beat = (t * 2) % 4;
+      lines.forEach(([, , c, hits, from], i) => {
+        const y = 600 + i * 72;
+        const made = typed - i >= 1;
+        const on = made && from <= intensity + 1e-9;
+        ctx.globalAlpha = made ? (on ? 1 : 0.25) : 0.08;
+        ctx.fillStyle = '#1b1c26'; ctx.beginPath(); ctx.roundRect(x0, y, w, 60, 14); ctx.fill();
+        for (let bar = 0; bar < 4; bar++) for (const h of hits) {
+          const x = x0 + ((bar + h) / 4) * w;
+          const near = Math.abs(beat - (bar + h)) < 0.12;
+          ctx.fillStyle = c;
+          const size = on && near ? 1.6 : 1;
+          ctx.beginPath(); ctx.roundRect(x + 8, y + 30 - 13 * size, (from === 0.3 ? w / 4 - 16 : 18) , 26 * size, 7); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      });
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+      const px = x0 + (beat / 4) * w;
+      ctx.beginPath(); ctx.moveTo(px, 592); ctx.lineTo(px, 600 + lines.length * 72); ctx.stroke();
+      // The intensity slider.
+      const sy = 1000;
+      ctx.fillStyle = '#eef0f6'; ctx.font = '700 34px Inter, sans-serif'; ctx.fillText('Intensità', x0, sy - 24);
+      ctx.fillStyle = '#2a2b36'; ctx.beginPath(); ctx.roundRect(x0, sy, w, 14, 7); ctx.fill();
+      const g = ctx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, '#3ddc97'); g.addColorStop(1, '#b14cff');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(x0, sy, Math.max(14, w * intensity), 14, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x0 + w * intensity, sy + 7, 22, 0, 7); ctx.fill();
+    },
     mixer() {
       // Three tracks flow into one bus (a group), and send to a reverb return whose waves spread out.
       const cols = ['#ff7a59', '#b14cff', '#3cc8ff'];
@@ -295,7 +350,7 @@ export async function renderVideo({ version, title, points, out, theme, chrome =
   const duration = intro + cards.length * each + outro;
   const scene = { W, H, title, version, cards, intro, each, outro, theme };
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const root = { cassette: 196, box: 220, proposals: 246.94, tests: 261.63, clips: 293.66, devices: 174.61, mixer: 207.65, takes: 233.08 }[theme] ?? 220;
+  const root = { cassette: 196, box: 220, proposals: 246.94, tests: 261.63, clips: 293.66, devices: 174.61, mixer: 207.65, takes: 233.08, code: 220 }[theme] ?? 220;
   const audio = `aevalsrc=0.05*sin(2*PI*${root}*t)*(1+0.3*sin(2*PI*0.5*t))+0.04*sin(2*PI*${root * 1.26}*t)+0.04*sin(2*PI*${root * 1.5}*t)+0.03*sin(2*PI*${root / 2}*t):s=48000:c=stereo`;
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-f', 'lavfi', '-i', audio, '-t', String(duration), '-af', `afade=t=in:d=1,afade=t=out:st=${duration - 1.5}:d=1.5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '20', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-shortest', out], { stdio: ['pipe', 'inherit', 'inherit'] });
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
