@@ -3488,13 +3488,20 @@ tests.clips = async () => {
     check(r.same && r.three >= 1, 'the suggested moments are always the same');
     check(r.plain.format === '9:16', 'render_video without the new arguments works as before');
     const cam = await p.evaluate(async () => {
-      const { commands, camera } = window.openband;
+      const { commands, camera, engine } = window.openband;
+      engine.position = 8; // bar 3, 4 s in at 120 bpm (#47: the film is placed there, not at the clip's start)
       await camera.startCameraTake();
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, 1000));
+      // #48: the playhead shows what is heard: behind the scheduling clock by the lookAhead and the output latency.
+      const lag = engine.position - engine.shownPosition;
+      await new Promise((r) => setTimeout(r, 1500));
       const take = await camera.stopCameraTake();
+      engine.position = 0;
       const v = await commands.render_video({ source: { kind: 'range', from_bar: 1, to_bar: 2 }, look: 'camera', title: 'Live', max_seconds: 2 });
-      return { bytes: take.blob.size, w: v.width, s: v.seconds, tw: take.width, th: take.height };
+      return { bytes: take.blob.size, w: v.width, s: v.seconds, tw: take.width, th: take.height, startS: take.startS, lag };
     });
+    check(cam.startS > 3.3 && cam.startS < 4.05, `a camera take started at bar 3 is placed at 4 s on the song, measured (#47: ${cam.startS.toFixed(3)} s)`);
+    check(cam.lag > 0.15 && cam.lag < 0.6, `the playhead trails the scheduling clock by the lookAhead and the latency (#48: ${cam.lag.toFixed(3)} beats at 120 bpm)`);
     check(cam.bytes > 1000 && cam.w === 1080, `a camera take becomes a clip (${cam.bytes} bytes filmed, ${cam.s} s)`);
     check(cam.tw >= 1280, `the camera is filmed at its own HD, not a small portrait fallback (#40: ${cam.tw}×${cam.th})`);
     await wait(1000);

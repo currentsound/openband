@@ -17,3 +17,6 @@ export function framesDue(next: number, rel: number, fps: number, total: number)
   for (let f = next; f < total && f / fps <= rel + 0.5 / fps; f++) out.push(f);
   return out;
 }
+
+/** The song time (s) of a film's first frame (issue #47): the song heard now, less how long the camera has filmed. */
+export const filmStart = (songNowS: number, wallNowMs: number, recStartedMs: number) => songNowS - (wallNowMs - recStartedMs) / 1000;

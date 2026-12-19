@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Project } from '../types';
-import { centreCrop, framesDue } from './frames';
+import { centreCrop, filmStart, framesDue } from './frames';
 import { clipChords, clipNotes, clipRange, loopChannels, suggestClips } from './clips';
 
 const note = (start: number, pitch: number) => ({ id: `n${start}`, pitch, start, duration: 1, velocity: 0.8 });
@@ -67,5 +67,19 @@ describe('clips', () => {
     const p = song();
     delete p.sections;
     expect(suggestClips(p)[0].source.kind).toBe('range');
+  });
+});
+
+describe('camera takes on the song (issue #47)', () => {
+  it('the first frame is placed where the song was when the camera began, not where the playhead stood', () => {
+    // The camera began at 1000 ms; the song starts 4.1 s later (a sleeping audio context); 0.5 s heard by 5600 ms.
+    expect(filmStart(0.5, 5600, 1000)).toBeCloseTo(-4.1, 6);
+    // Started from 12 s: the film begins 0.2 s before the song got there.
+    expect(filmStart(12.3, 1500, 1000)).toBeCloseTo(11.8, 6);
+  });
+  it('the time before the camera began repeats its first frame', () => {
+    // A clip from 0 s with a film from 2 s: the first camera frame (rel = 0 - (0 - 2) = 2 s) covers 2 s of clip frames.
+    const offset = 0 - 2;
+    expect(framesDue(0, 0 - offset, 30, 300)).toHaveLength(61);
   });
 });

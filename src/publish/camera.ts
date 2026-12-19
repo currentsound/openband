@@ -7,14 +7,14 @@ import { engine } from '../audio/engine';
 import { tx } from '../storage/idb';
 import { useStore } from '../store';
 import { uid } from '../music';
-import { centreCrop, framesDue } from './frames';
+import { centreCrop, filmStart, framesDue } from './frames';
 
 export { centreCrop, framesDue };
 
 export interface CameraTake {
   id: string;
   projectId: string;
-  /** Where it starts on the song, in seconds. */
+  /** Where on the song (seconds) its first frame was filmed: below 0 when the camera began before the song. */
   startS: number;
   type: string;
   blob: Blob;
@@ -114,11 +114,16 @@ export async function startCameraTake() {
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
   const parts: Blob[] = [];
   rec.ondataavailable = (e) => parts.push(e.data);
-  const startS = (engine.position * 60) / useStore.getState().project.bpm;
+  // #47: the song time of the first frame is measured, not guessed from the playhead before play(): the
+  // recorder starts first and the transport some time later (a lookAhead, a sleeping audio context).
+  const recStarted = new Promise<number>((r) => (rec.onstart = () => r(performance.now())));
   rec.start(1000);
   useCamera.setState({ filming: true });
   await engine.play();
   useStore.getState().set({ isPlaying: true });
+  const recAt = await recStarted;
+  await new Promise((r) => setTimeout(r, 300)); // past the lookAhead and the output latency: the song is heard
+  const startS = filmStart((engine.shownPosition * 60) / useStore.getState().project.bpm, performance.now(), recAt);
   active = {
     stop: () =>
       new Promise((resolve) => {
@@ -187,7 +192,9 @@ export async function streamCameraFrames(take: CameraTake, fromS: number, second
   };
   try {
     await new Promise((r, f) => ((video.onloadeddata = r), (video.onerror = () => f(new Error('The camera take does not open')))));
-    const offset = Math.max(0, fromS - take.startS);
+    // Seconds into the film where the clip starts: below 0 when the clip starts before the camera did (#47),
+    // and its first frame stands in for the time before it.
+    const offset = fromS - take.startS;
     // One seek to where the clip starts; if the recording can't be seeked, it plays from its start instead.
     if (offset > 0) {
       video.currentTime = offset;
@@ -199,23 +206,40 @@ export async function streamCameraFrames(take: CameraTake, fromS: number, second
       const bmp = await createImageBitmap(video, crop.sx, crop.sy, crop.sw, crop.sh);
       port.postMessage({ type: 'frame', i: f, bitmap: bmp }, [bmp]);
     };
+    let room: (() => void) | null = null;
+    let busy = false; // sending the frames of the one on screen: it must stay on screen
+    /** Wait while the encoder holds AHEAD frames not yet used (the video paused meanwhile). */
+    const roomFor = () => (next - consumed <= AHEAD ? Promise.resolve() : new Promise<void>((r) => (room = r)));
     await new Promise<void>((resolve, reject) => {
       port.onmessage = (ev) => {
         if (ev.data?.type !== 'used') return;
         consumed = ev.data.i;
-        if (video.paused && !finished && next - consumed < AHEAD / 2) void video.play().catch(reject);
+        if (room && next - consumed <= AHEAD) {
+          const r = room;
+          room = null;
+          r();
+        }
+        if (video.paused && !finished && !busy && next - consumed < AHEAD / 2) void video.play().catch(reject);
       };
       const rvfc = (video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, m: { mediaTime: number }) => void) => number }).requestVideoFrameCallback?.bind(video);
       if (rvfc) {
         // Every decoded frame as it is shown: the clip frames whose time has come get it.
         const onFrame = async (_: number, m: { mediaTime: number }) => {
           try {
+            busy = true;
             for (const f of framesDue(next, m.mediaTime - offset, fps, total)) {
+              if (next - consumed > AHEAD) {
+                // Many frames from one (the time before the camera began): hold on to it until there is room.
+                video.pause();
+                await roomFor();
+              }
               await send(f);
               next = f + 1;
             }
+            busy = false;
             if (next >= total) return resolve();
             if (next - consumed > AHEAD) video.pause();
+            else if (video.paused) void video.play().catch(reject);
             rvfc(onFrame);
           } catch (e) {
             reject(e);
@@ -228,7 +252,7 @@ export async function streamCameraFrames(take: CameraTake, fromS: number, second
         // Without frame callbacks: seek forward one clip frame at a time.
         void (async () => {
           for (; next < total; next++) {
-            const at = offset + next / fps;
+            const at = Math.max(0, offset + next / fps);
             if (Number.isFinite(video.duration) && at > video.duration) break;
             video.currentTime = at;
             await new Promise((r) => (video.onseeked = r));
