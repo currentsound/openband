@@ -42,6 +42,10 @@ export const Cycle = (p: I) => (
 export const ReturnToStart = (p: I) => (
   <svg {...base(p)}><path d="M4 4v6h6" /><path d="M4.5 10A8 8 0 1 1 6 16.5" /></svg>
 );
+/** Song code (v0.7.29). */
+export const Code = (p: I) => (
+  <svg {...base(p)}><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" /></svg>
+);
 /** Issue #46: the arrow (select) tool. */
 export const ArrowTool = (p: I) => (
   <svg {...base(p)}><path d="M5 3l14 8-6 1.5L10 19z" /><path d="M13 12.5l4.5 6.5" /></svg>

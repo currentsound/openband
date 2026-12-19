@@ -137,6 +137,8 @@ export interface Track {
    * channel. Without: the selected track plays what no other track takes.
    */
   midiIn?: { channel: number; device?: string };
+  /** Written by the song code (v0.7.29): the name of its part there. Applying the code rewrites its clips. */
+  code?: string;
   /**
    * The render cache of a track with native plugins (G8.4): its audio before the fader, played where the
    * plugins can't run (the browser, a computer without them). hash: of what it was made from.
@@ -293,6 +295,8 @@ export interface Project {
   energy?: { points: { bar: number; energy: number }[]; length_bars: number; shape?: string };
   /** Lyrics aligned to a melody (F10). */
   lyrics?: LyricsDoc;
+  /** The song written as code (v0.7.29), last applied, and the intensity its layers follow (0..1). */
+  code?: { source: string; intensity: number };
   /** Comments/explanations attached to parts of the song (F14). */
   annotations?: Annotation[];
   /** Reference track for mix matching (F6); not on the timeline. */
@@ -497,7 +501,7 @@ export interface LintConfig {
   ignored?: string[];
 }
 
-export type BottomPanel = 'smart' | 'editor' | 'mixer' | 'fx' | 'analysis' | 'problems' | 'lyrics' | 'comments' | 'versions' | 'proposals' | 'cassettes' | 'clips' | 'devices' | 'projects' | 'rehearsal' | 'flubs' | 'ensemble' | 'pilot' | 'release' | null;
+export type BottomPanel = 'smart' | 'editor' | 'code' | 'mixer' | 'fx' | 'analysis' | 'problems' | 'lyrics' | 'comments' | 'versions' | 'proposals' | 'cassettes' | 'clips' | 'devices' | 'projects' | 'rehearsal' | 'flubs' | 'ensemble' | 'pilot' | 'release' | null;
 
 export interface BridgeLogEntry {
   id: string;

@@ -17,6 +17,7 @@ import { Effects } from './components/Effects';
 import { AnalysisPanel } from './components/AnalysisPanel';
 import { ProblemsPanel } from './components/ProblemsPanel';
 import { LyricsPanel } from './components/Lyrics';
+import { SongCodePanel } from './components/SongCode';
 import * as I from './components/Icons';
 import { SoundFontDialog, handleDroppedFiles } from './components/ImportUI';
 import { MicOverlay } from './components/Mic';
@@ -272,6 +273,9 @@ export function App() {
                 <button className={s.bottom === 'editor' ? 'on' : ''} onClick={() => s.set({ bottom: 'editor' })}>
                   <I.PianoRoll width={14} height={14} /> Editor
                 </button>
+                <button className={`sc-tab ${s.bottom === 'code' ? 'on' : ''}`} onClick={() => s.set({ bottom: 'code' })} title={t('sc.tabHint')}>
+                  <I.Code width={14} height={14} /> {t('sc.tab')}
+                </button>
                 <button className={s.bottom === 'mixer' ? 'on' : ''} onClick={() => s.set({ bottom: 'mixer' })}>
                   <I.Mixer width={14} height={14} /> Mixer
                 </button>
@@ -338,6 +342,7 @@ export function App() {
                 {s.bottom === 'analysis' && <AnalysisPanel />}
                 {s.bottom === 'problems' && <ProblemsPanel />}
                 {s.bottom === 'lyrics' && <LyricsPanel />}
+                {s.bottom === 'code' && <SongCodePanel />}
                 {s.bottom === 'comments' && <CommentsPanel />}
                 {s.bottom === 'versions' && <VersionsPanel />}
                 {s.bottom === 'projects' && <ProjectsPanel />}

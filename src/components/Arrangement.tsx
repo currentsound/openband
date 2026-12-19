@@ -386,6 +386,11 @@ function TrackHeader({ track, selected }: { track: Track; selected: boolean }) {
         ) : (
           <div className="th-name" onDoubleClick={() => setRenaming(true)} title={t('arr.renameHint')}>
             {track.name}
+            {track.code && (
+              <button className="th-code" onClick={(e) => (e.stopPropagation(), set({ bottom: 'code' }))} title={t('sc.trackBadge')}>
+                <I.Code width={11} height={11} />
+              </button>
+            )}
             <PeerDots trackId={track.id} />
           </div>
         )}

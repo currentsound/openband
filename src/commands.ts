@@ -1737,6 +1737,17 @@ export const commands: Record<string, (args: P) => unknown> = {
 
   set_take_clip: ({ region_id, take_id, gain_db, gain, shift_beats, offset_seconds }) => setTakeClip(region_id, take_id, { gain_db, gain, shift_beats, offset_seconds }),
 
+  // ---- song code (v0.7.29): a song written as a few lines of code, live
+  set_song_code: async ({ code, apply, at_next_bar }) => {
+    const { setSongCode, useSongCode } = await import('./songcode');
+    const out = await setSongCode(String(code ?? ''), { apply: apply !== false, atNextBar: at_next_bar !== false });
+    // The panel shows what the AI wrote.
+    if (out.applied) useSongCode.setState({ draft: String(code), error: null, status: null });
+    return out;
+  },
+  get_song_code: async () => (await import('./songcode')).getSongCode(),
+  set_intensity: async ({ value }) => (await import('./songcode')).setIntensity(value),
+
   // ---- drummer (F24)
   add_drummer: ({ track_id, section_id, from_bar, to_bar, style, complexity, loudness, swing, fills, seed }) => {
     const p = st().project;

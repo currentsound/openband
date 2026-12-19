@@ -3762,6 +3762,116 @@ tests.library = async () => {
   }
 };
 
+tests.songcode = async () => {
+  const srv = await server({ OPENBAND_NO_UPDATE_CHECK: '1' });
+  const b = await launch();
+  try {
+    const p = await b.newPage();
+    await p.setViewport({ width: 1440, height: 900 });
+    await p.goto(`${URL}?debug`, { waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-choice').click());
+    await p.waitForSelector('.t-play.on', { timeout: 5000 });
+    await p.keyboard.press('Space');
+    await wait(300);
+    await p.evaluate(async () => {
+      await window.openband.commands.new_project({ name: 'Code', bpm: 120, key: 'Am' });
+      window.openband.engine.stop();
+    });
+    // The Code tab opens with an example; Apply makes a track per part, with its clips.
+    await p.click('.sc-tab');
+    await p.waitForSelector('.sc-text');
+    const example = await p.$eval('.sc-text', (e) => e.value);
+    await p.click('.sc-apply');
+    await wait(500);
+    const made = await p.evaluate(() => {
+      const { project } = window.openband.useStore.getState();
+      const code = project.tracks.filter((t) => t.code);
+      return { name: project.name, bpm: project.bpm, parts: code.map((t) => `${t.code}:${t.instrument}${t.mute ? ':muted' : ''}`), regions: project.regions.filter((r) => code.some((t) => t.id === r.trackId)).length, notes: project.regions.reduce((a, r) => a + r.notes.length, 0) };
+    });
+    check(/song\(/.test(example) && made.name === 'Night drive' && made.bpm === 96, `the Code tab starts from an example that sets the song (${made.name}, ${made.bpm} bpm)`);
+    check(made.parts.length === 6 && made.parts.includes('kick:kit-808') && made.parts.includes('keys:velvet-keys') && made.notes > 100, `Apply makes a track per part with its sound and its notes (${made.parts.join(' ')}; ${made.notes} notes)`);
+    // It sounds: the song renders with every part.
+    const level = await p.evaluate(async () => {
+      const { useStore, renderBuffer } = window.openband;
+      const buf = await renderBuffer(useStore.getState().project, { fromBeat: 0, toBeat: 8, tailSeconds: 0.2 });
+      const x = buf.getChannelData(0);
+      let s = 0;
+      for (let i = 0; i < x.length; i++) s += x[i] * x[i];
+      return 10 * Math.log10(s / x.length + 1e-12);
+    });
+    check(level > -40, `the code plays (${level.toFixed(1)} dB RMS over two bars)`);
+    // Live: while the song plays, a change typed lands at the next bar; a mistake keeps the last code playing.
+    await p.click('.sc-live');
+    const timing = await p.evaluate(async () => {
+      const { engine, useStore } = window.openband;
+      engine.position = 0;
+      await engine.play();
+      await new Promise((r) => setTimeout(r, 700));
+      const before = useStore.getState().project.code.source;
+      const ta = document.querySelector('.sc-text');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      set.call(ta, before.replace('drums("~ sd ~ sd")', 'drums("~ sd ~ [sd sd]")'));
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      const t0 = engine.position;
+      let landed = null;
+      for (let i = 0; i < 80 && landed === null; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        if (useStore.getState().project.code.source !== before) landed = engine.position;
+      }
+      engine.stop();
+      const snare = useStore.getState().project.tracks.find((t) => t.code === 'snare');
+      const notes = useStore.getState().project.regions.filter((r) => r.trackId === snare.id).flatMap((r) => r.notes).length;
+      return { t0, landed, notes, status: document.querySelector('.sc-status').textContent };
+    });
+    const intoBar = timing.landed === null ? null : timing.landed % 4;
+    check(timing.landed !== null && (intoBar > 3.3 || intoBar < 0.1) && timing.notes === 8 * 3, `with Live on, an edit lands just before the next bar while the song plays (typed at beat ${timing.t0.toFixed(2)}, applied at ${timing.landed?.toFixed(2)}; "${timing.status}")`);
+    const broken = await p.evaluate(async () => {
+      const { useStore } = window.openband;
+      const before = useStore.getState().project.code.source;
+      const ta = document.querySelector('.sc-text');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      set.call(ta, before.replace('.sound("sub-bass")', '.sound("sub-bass").wobble(3)'));
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((r) => setTimeout(r, 1200));
+      return { same: useStore.getState().project.code.source === before, line: document.querySelector('.sc-gutter .err')?.textContent, msg: document.querySelector('.sc-status').textContent };
+    });
+    check(broken.same && broken.line === '7' && /wobble/.test(broken.msg), `a mistake marks its line and changes nothing (line ${broken.line}: "${broken.msg.slice(0, 60)}…")`);
+    await p.click('.sc-live');
+    // The intensity brings the layers in and out.
+    const layers = await p.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      const at = async (v) => {
+        await commands.set_intensity({ value: v });
+        return useStore.getState().project.tracks.filter((t) => t.code && !t.mute).map((t) => t.code).join(',');
+      };
+      return { low: await at(0), mid: await at(0.4), high: await at(1) };
+    });
+    check(layers.low === 'kick,snare,bass,keys' && layers.mid === 'kick,snare,hats,bass,keys' && layers.high.split(',').length === 6, `the intensity brings the layers in (0: ${layers.low} · 0.4: +hats · 1: all six)`);
+    // For the AI: set_song_code / get_song_code; other tracks are left alone; parts taken out go.
+    const ai = await p.evaluate(async () => {
+      const { commands, useStore } = window.openband;
+      const mine = commands.add_track({ kind: 'instrument', instrument: 'felt-piano', name: 'My piano' }).track_id;
+      commands.add_region({ track_id: mine, start_bar: 1, length_bars: 1, notes: [{ pitch: 'C4', start: 0, duration: 1 }] });
+      const bad = await commands.set_song_code({ code: 'x = note("c4").sound("tuba")' }).catch((e) => e.message);
+      const r = await commands.set_song_code({ code: 'song({ bpm: 110, bars: 4 })\nbeat = drums("bd(3,8), hh*8")\nline = note("<c3 e3 g3 b3>").sound("acid")' });
+      const g = await commands.get_song_code();
+      const p = useStore.getState().project;
+      return { bad, parts: r.parts.map((x) => x.name).join(','), removed: r.removed.length, mine: p.tracks.some((t) => t.id === mine) && p.regions.some((x) => x.trackId === mine), got: g.parts.map((x) => x.name).join(','), bpm: p.bpm, codeTracks: p.tracks.filter((t) => t.code).length };
+    });
+    check(/Line 1: no sound called "tuba"/.test(ai.bad), `set_song_code refuses a mistake with its line (${ai.bad.slice(0, 50)}…)`);
+    check(ai.parts === 'beat,line' && ai.removed === 6 && ai.codeTracks === 2 && ai.mine && ai.got === 'beat,line' && ai.bpm === 110, `set_song_code rewrites only the code's tracks, the user's piano stays; get_song_code reads it back (${ai.got}, ${ai.removed} parts removed)`);
+    const undo = await p.evaluate(() => {
+      const { useStore } = window.openband;
+      useStore.getState().undo();
+      return useStore.getState().project.tracks.filter((t) => t.code).length;
+    });
+    check(undo === 6, `one undo brings back the code before (${undo} parts)`);
+  } finally {
+    await b.close();
+    srv.kill();
+  }
+};
+
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(tests);
 for (const name of wanted) {
   console.log(`— ${name}`);

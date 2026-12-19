@@ -42,6 +42,8 @@ Conventions:
 - Pitches: MIDI numbers (60 = C4 = middle C) or names like "C4", "F#3", "Bb2". On drum tracks use names: kick, snare, clap, rim, hihat, openhat, lowtom, midtom, hightom, crash, ride.
 - velocity 0..1. Track volume 0..1.6 (0.8 = unity, 1.6 = +6 dB), pan -1..1, reverb/delay/tone 0..1.
 
+Song code (toolset "code"): a quick way to sketch or perform a whole groove: set_song_code with a few lines (one part per line: drums("bd*4"), note("a1 ~ c2"), chord("<Am F C G>") with .sound/.gain/.bars/.from). It lands at the next bar while the song plays, so it can be played live; set_intensity brings the layers written with .from(x) in and out. Its tracks belong to the code: each apply rewrites their clips (hand-made edits to them are lost, so change the code instead) and a part taken out loses its track; the other tracks are never touched. get_song_code reads it back.
+
 Typical workflow: get_project → set_tempo/set_key → add_track (list_instruments for ids) → add_drum_pattern / add_chord_progression / add_region with notes → duplicate_region to extend → update_track to mix → transport play.
 Prefer few, musically complete calls (e.g. a whole 4-bar melody in one add_region). Always reuse ids returned by previous calls.
 
@@ -665,6 +667,25 @@ tool('set_take_clip', 'An audio take as a clip of its own, as on Cubase\'s lanes
   offset_seconds: z.number().optional(),
 });
 
+tool('set_song_code', `Write the song as code (song code): one part per line, applied to the project. Each part gets a track of its own, rewritten whenever the code is applied again; other tracks are left alone; parts taken out lose their track. While the song plays the change lands at the next bar (at_next_bar false: at once), so it can be played live. A mistake changes nothing and the error names its line. apply false: only check it. The language (nothing is run as JavaScript):
+song({ title: "Night drive", bpm: 96, key: "Am", bars: 8 })   // once, all optional
+kick = drums("bd ~ ~ bd ~ ~ bd ~").sound("808")
+hats = drums("hh(5,8)").gain(0.6).from(0.3)                   // a layer: plays from intensity 0.3 up
+bass = note("<[a1 a1 a2 a1] [f1 f1 f2 f1]>").sound("sub-bass")
+keys = chord("<Am7 Fmaj7 C G>").sound("velvet-keys")
+lead = note("e5 ~ c5 a4").sound("neon-lead").bars("5-8")
+Sources: note("c4 e4") (note names or MIDI), drums("bd sd hh oh cp rim cr rd lt mt ht"), chord("Am7 F/C"). A pattern is one bar: "a b c d" steps, "~" rest, "[a b]" group, "<a b>" one per bar in turn, "a*4" repeat, "a(3,8)" Euclidean, "a@3" longer, "[a, c]" together. Methods: .sound(preset id or a word of its name: list_instruments) .gain(1 = 0 dB) .velocity(0..1) .fast(n) .slow(n) .transpose(semitones) .octave(n) .legato(x) .bars("1-4 7-8") (.during) .from(intensity 0..1) .pan(-1..1) .reverb(0..1). Comments: // and #.`, {
+  code: z.string(),
+  apply: z.boolean().optional(),
+  at_next_bar: z.boolean().optional(),
+});
+
+tool('get_song_code', 'The song code last applied (null if none), its parts (name, kind, from which intensity, bars, notes) and the intensity now, with the language reference; without code, an example to start from.', {}, readOnly);
+
+tool('set_intensity', 'Turn the song code\'s intensity (0..1): the parts written with .from(x) above it go quiet, the others play. A live control: build up a song by raising it, break it down by lowering it.', {
+  value: z.number().min(0).max(1),
+});
+
 tool('start_ab_test', 'Open a blind A/B listening test of 2–4 takes of a region (default: its last 4): the user hears them as A/B/C/D in random order while the region loops, ranks them, and only then sees the names. Returns test_id. The result arrives as an "ab_result" event with the take ids ranked best first (empty if cancelled): wait_for_event({kinds:["ab_result"]}).', {
   region_id: z.string(),
   take_ids: z.array(z.string()).min(2).max(4).optional(),
@@ -1107,6 +1128,7 @@ export const TOOLSETS = {
   sounds: { description: 'Imported samples, sampler instruments, SoundFonts, audio regions, the CC0 loop library', tools: ['import_sample', 'list_samples', 'create_sampler_instrument', 'import_soundfont', 'add_audio_region', 'search_loops', 'add_loop', 'set_synth_params', 'sound_from_words', 'apply_patch', 'match_sound', 'tone_match'] },
   files: { description: 'Exports and imports: WAV, MIDI, project JSON, DAWproject', tools: ['export_project_json', 'import_project_json', 'export_wav', 'export_midi', 'import_midi', 'import_dawproject', 'export_dawproject'] },
   collab: { description: 'Rooms with other people, comments and explanations on the song', tools: ['create_room', 'join_room', 'leave_room', 'get_peers', 'annotate', 'list_annotations', 'resolve_annotation', 'delete_annotation'] },
+  code: { description: 'Song code: the song written as a few lines of code (one part per line, patterns like "bd*4" or "<Am F C G>"), applied live at the next bar, with an intensity that brings its layers in and out', tools: ['set_song_code', 'get_song_code', 'set_intensity'] },
   jam: { description: 'Jamming: answering the user\'s phrases, keeping answers, the studio\'s event stream, a live jam with a real-time engine (Magenta RealTime 2)', tools: ['play_phrase', 'keep_answer', 'keep_phrase', 'get_events', 'wait_for_event', 'start_live_jam', 'steer_live_jam', 'stop_live_jam'] },
   release: { description: 'The release: metadata, licence (Creative Commons chooser and checks), cover, the Release Kit', tools: ['suggest_clips', 'list_clip_looks', 'get_release', 'set_release', 'check_release', 'generate_cover', 'export_release_kit', 'render_video', 'list_publish_targets', 'publish', 'get_publications'] },
   protect: { description: 'Proof of existence: timestamps of the song in Bitcoin (OpenTimestamps), verifying them, the Proof package', tools: ['timestamp_work', 'get_protections', 'verify_timestamp', 'export_proof_package'] },
