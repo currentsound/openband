@@ -3621,6 +3621,14 @@ tests.takes = async () => {
       const name = (id) => r.takes.find((t) => t.id === id).name;
       return { id: r.id, segs: r.comp.segments.map((s) => `${s.from_beat}-${+s.to_beat.toFixed(2)}:${name(s.take_id)}`).join(' '), compSample: r.audio.sampleId, t1: take('Take 1').audio, t2: take('Take 2').audio, regions: regions.length };
     }, vox);
+    // The comp is rebuilt after a gesture (encode, store): wait for it rather than a fixed time (slower runners).
+    const compChanged = async (from, ms = 8000) => {
+      for (const t0 = Date.now(); Date.now() - t0 < ms; await wait(200)) {
+        const c = await compOf(inputs.vox);
+        if (c.compSample !== from.compSample) return c;
+      }
+      return compOf(inputs.vox);
+    };
     // #46: over the lanes the comp tool is chosen and shown; the arrow, chosen by hand, stays and moves a take.
     const toolOver = await p.evaluate(() => !!document.querySelector('.lane-tool-comp.on'));
     await p.click('.lane-tool-select');
@@ -3630,8 +3638,7 @@ tests.takes = async () => {
     await p.mouse.down();
     await p.mouse.move(tb2.x + 40 * 6, tb2.y + 30, { steps: 5 });
     await p.mouse.up();
-    await wait(1200);
-    const shifted = await compOf(inputs.vox);
+    const shifted = await compChanged(before);
     const stays = await p.evaluate(() => !!document.querySelector('.lane-tool-select.on'));
     check(toolOver && stays, 'the comp tool is chosen over the lanes and shown; the arrow chosen by hand stays (#46)');
     check(Math.abs(shifted.t2.offset - (before.t2.offset - 0.5)) < 1e-6 && shifted.t1.offset === before.t1.offset && shifted.compSample !== before.compSample, `with the arrow, dragging a take moves it alone and the comp follows (#46: offset ${before.t2.offset} → ${shifted.t2.offset} s)`);
@@ -3645,8 +3652,7 @@ tests.takes = async () => {
     await p.mouse.down();
     await p.mouse.move(g1.x + g1.width / 2, g1.y + g1.height / 2 + 24, { steps: 4 });
     await p.mouse.up();
-    await wait(1200);
-    const gained = await compOf(inputs.vox);
+    const gained = await compChanged(shifted);
     const db = (g) => 20 * Math.log10(g);
     check(pieces.length === segList(shifted).length && laneGains >= 3, `the comp shows one clip per stretch on its track (#45: ${pieces.length} clips, ${laneGains} lane gains)`);
     check(Math.abs(db(gained.t1.gain) - db(shifted.t1.gain) + 6) < 0.6 && gained.t2.gain === shifted.t2.gain && gained.compSample !== shifted.compSample, `a stretch's gain is its take's, not the whole comp's (#45: Take 1 ${db(gained.t1.gain).toFixed(1)} dB, Take 2 ${db(gained.t2.gain).toFixed(1)} dB)`);
@@ -3658,6 +3664,7 @@ tests.takes = async () => {
     }, gained.id);
     check(viaAi.rebuilt && viaAi.db === -3 && viaAi.segs >= 2, `set_take_clip gives a take its gain for the AI too, and list_takes reports it (#45: ${viaAi.db} dB)`);
     // #50: with the comp tool, a cut is dragged to a new place on every lane at once.
+    const afterAi = await compOf(inputs.vox);
     await p.click('.lane-tool-comp');
     const cutAt = Number(segList(gained)[2].split('-')[0]);
     const t1 = await (await p.$$('.lane-take'))[0].boundingBox();
@@ -3667,8 +3674,7 @@ tests.takes = async () => {
     await p.mouse.down();
     await p.mouse.move(t1.x + 40 * (cutAt + 1) + 1, t1.y + 30, { steps: 5 });
     await p.mouse.up();
-    await wait(1200);
-    const moved = await compOf(inputs.vox);
+    const moved = await compChanged(afterAi);
     check(resize && moved.segs.includes(`-${cutAt + 1}:`) && moved.segs.includes(` ${cutAt + 1}-`), `a cut is dragged to a new place on all the lanes (#50: ${gained.segs} → ${moved.segs})`);
     // #49: Alt shows the scissors and where they cut: every lane with the comp tool, one with the arrow; Alt-click on the track splits the clip.
     await p.mouse.move(t1.x + 40 * 1.3, t1.y + 30);
