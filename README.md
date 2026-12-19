@@ -8,6 +8,28 @@
 
 Ask your AI (Claude, ChatGPT, Gemini, or a local model) *“make a lo-fi beat at 82 BPM in D minor with drums, bass and Rhodes, then loop it”* and watch the tracks, notes and mixer move in real time. Or just play: tracks, piano roll, step sequencer, 15 synthesized instruments, mixer, effects, plugins, microphone recording.
 
+## ✦ New: Song code
+
+**Write the song as a few lines of text, and hear every change on the next bar.** One part per line; each line becomes a real track you can mix, edit and export. Open the **Code** tab in the [studio](https://iltempe.github.io/openband/), press **Example**, then **Live**:
+
+```js
+song({ title: "Night drive", bpm: 96, key: "Am", bars: 8 })
+
+kick  = drums("bd ~ ~ bd ~ ~ bd ~").sound("808")
+snare = drums("~ sd ~ sd")
+hats  = drums("hh(5,8)").gain(0.6).from(0.3)
+bass  = note("<[a1 a1 a2 a1] [f1 f1 f2 f1] [c2 c2 c3 c2] [g1 g1 g2 g1]>").sound("sub-bass")
+keys  = chord("<Am7 Fmaj7 C G>").sound("velvet-keys").gain(0.7)
+lead  = note("<[e5 ~ c5 a4] [d5 ~ c5 ~]>").sound("neon-lead").bars("5-8").from(0.6)
+```
+
+- **Patterns in one line**: `~` rest, `[a b]` group, `<a b>` one per bar, `a*4` repeat, `hh(5,8)` Euclidean rhythm.
+- **Live, without stopping**: while the song plays, changes land on the next bar, in time. A typo marks its line and the last good version keeps playing.
+- **One intensity slider** brings the layers written with `.from(x)` in and out, from a quiet verse to the full drop.
+- **Your AI writes it too** (`set_song_code`, `get_song_code`, `set_intensity`): ask for a song, get code you can read and change. The code is never run as JavaScript: OpenBand's own parser reads it, so pasting code from a chat is safe.
+
+<img src="docs/song-code.png" alt="The Code tab: a song written as a few lines, with its tracks above" width="720">
+
 ## Get started
 
 Pick the way that suits you. None of them needs a clone or a build.

@@ -8,6 +8,28 @@
 
 Chiedi alla tua AI (Claude, ChatGPT, Gemini o un modello locale) *“crea un beat lo-fi a 82 BPM in Re minore con batteria, basso e Rhodes, poi mettilo in loop”* e guarda tracce, note e mixer muoversi in tempo reale. Oppure suona tu: tracce, piano roll, step sequencer, 15 strumenti sintetizzati, mixer, effetti, plugin, registrazione dal microfono.
 
+## ✦ Novità: Codice
+
+**Scrivi il brano in poche righe di testo e senti ogni modifica alla battuta dopo.** Una parte per riga; ogni riga diventa una traccia vera, da mixare, modificare ed esportare. Apri la scheda **Codice** nello [studio](https://iltempe.github.io/openband/), premi **Esempio**, poi **Live**:
+
+```js
+song({ title: "Night drive", bpm: 96, key: "Am", bars: 8 })
+
+kick  = drums("bd ~ ~ bd ~ ~ bd ~").sound("808")
+snare = drums("~ sd ~ sd")
+hats  = drums("hh(5,8)").gain(0.6).from(0.3)
+bass  = note("<[a1 a1 a2 a1] [f1 f1 f2 f1] [c2 c2 c3 c2] [g1 g1 g2 g1]>").sound("sub-bass")
+keys  = chord("<Am7 Fmaj7 C G>").sound("velvet-keys").gain(0.7)
+lead  = note("<[e5 ~ c5 a4] [d5 ~ c5 ~]>").sound("neon-lead").bars("5-8").from(0.6)
+```
+
+- **Pattern in una riga**: `~` pausa, `[a b]` gruppo, `<a b>` uno per battuta, `a*4` ripetizione, `hh(5,8)` ritmo euclideo.
+- **Dal vivo, senza fermarti**: mentre il brano suona, le modifiche arrivano alla battuta successiva, a tempo. Un errore segna la sua riga e continua a suonare l’ultima versione giusta.
+- **Un cursore di intensità** fa entrare e uscire gli strati scritti con `.from(x)`, dalla strofa tranquilla al pieno.
+- **Lo scrive anche la tua AI** (`set_song_code`, `get_song_code`, `set_intensity`): chiedi un brano, ricevi codice che puoi leggere e cambiare. Il codice non viene mai eseguito come JavaScript: lo legge il parser di OpenBand, quindi incollarlo da una chat è sicuro.
+
+<img src="docs/song-code.png" alt="La scheda Codice: un brano scritto in poche righe, con le sue tracce sopra" width="720">
+
 ## Per iniziare
 
 Scegli il modo che fa per te. Nessuno richiede di clonare o compilare.

@@ -36,6 +36,7 @@
       <div class="wrap">
         <a class="brand" href="./"><img src="icon.svg" alt="" />OpenBand</a>
         <nav class="nav-links">
+          <a href="#code" data-i18n="nav.code">Song code</a>
           <a href="#how" data-i18n="nav.how">How it grows</a>
           <a href="#features" data-i18n="nav.features">Features</a>
           <a href="#download" data-i18n="nav.download">Download</a>
@@ -55,6 +56,7 @@
     <main>
       <section class="hero">
         <div class="wrap">
+          <a class="announce" href="#code"><span class="pill new" data-i18n="feat.new">New</span><span data-i18n="code.announce">Song code: write the song, hear it on the next bar</span><span aria-hidden="true">→</span></a>
           <span class="kicker"><span class="dot"></span><span data-i18n="hero.kicker">Free · Open source · Built in the open</span></span>
           <h1 data-i18n-html="hero.title">The music studio <span class="grad">everyone builds together</span></h1>
           <p class="lead" data-i18n-html="hero.lead">
@@ -81,6 +83,39 @@
             <span data-i18n-html="facts.ai"><b>226</b> tools for AI apps</span>
             <span data-i18n-html="facts.lang"><b>English</b> &amp; Italiano</span>
             <span data-i18n-html="facts.offline">Works <b>offline</b></span>
+          </div>
+        </div>
+      </section>
+
+      <section id="code" class="spot">
+        <div class="wrap spot-grid">
+          <div class="spot-text reveal">
+            <div class="eyebrow" data-i18n="code.eyebrow">New · Song code</div>
+            <h2 data-i18n-html="code.title">Write the song.<br /><span class="grad">Hear it on the next bar.</span></h2>
+            <p class="spot-lead" data-i18n-html="code.lead">A whole song in a few lines of text, one part per line. Each line becomes a real track you can mix, edit and export — and while the song plays, every change you type lands on the next bar, in time.</p>
+            <ul class="spot-list">
+              <li data-i18n-html="code.l1"><b>Patterns in one line</b>: rests, groups, one chord per bar, repeats and Euclidean rhythms.</li>
+              <li data-i18n-html="code.l2"><b>Live, without stopping</b>: a typo marks its line and the last good version keeps playing.</li>
+              <li data-i18n-html="code.l3"><b>One intensity slider</b> brings the layers in and out, from a quiet verse to the full drop.</li>
+              <li data-i18n-html="code.l4"><b>Your AI writes it too</b>: ask for a song, get code you can read and change.</li>
+            </ul>
+            <div class="cta spot-cta">
+              <a class="btn btn-primary" href="https://iltempe.github.io/openband/" data-i18n="code.try">Try it in your browser</a>
+              <span class="spot-note" data-i18n-html="code.how">Open the <b>Code</b> tab, press <b>Example</b>, then <b>Live</b>.</span>
+            </div>
+          </div>
+          <div class="code-win reveal" aria-label="Song code example">
+            <div class="code-bar"><i></i><i></i><i></i><span>night-drive · song code</span><span class="code-live"><span class="live"></span>Live</span></div>
+            <pre><code><span class="k-c">// One part per line. Live on: it changes at the next bar.</span>
+<span class="k-f">song</span>({ title: <span class="k-s">"Night drive"</span>, bpm: <span class="k-v">96</span>, key: <span class="k-s">"Am"</span>, bars: <span class="k-v">8</span> })
+
+<span class="k-n">kick </span> = <span class="k-f">drums</span>(<span class="k-s">"bd ~ ~ bd ~ ~ bd ~"</span>).<span class="k-m">sound</span>(<span class="k-v">"808"</span>)
+<span class="k-n">snare</span> = <span class="k-f">drums</span>(<span class="k-s">"~ sd ~ sd"</span>)
+<span class="k-n">hats </span> = <span class="k-f">drums</span>(<span class="k-s">"hh(5,8)"</span>).<span class="k-m">gain</span>(<span class="k-v">0.6</span>).<span class="k-m">from</span>(<span class="k-v">0.3</span>)
+<span class="k-n">bass </span> = <span class="k-f">note</span>(<span class="k-s">"&lt;a1 f1 c2 g1&gt;*4"</span>).<span class="k-m">sound</span>(<span class="k-v">"sub-bass"</span>)
+<span class="k-n">keys </span> = <span class="k-f">chord</span>(<span class="k-s">"&lt;Am7 Fmaj7 C G&gt;"</span>).<span class="k-m">sound</span>(<span class="k-v">"velvet-keys"</span>)
+<span class="k-n">lead </span> = <span class="k-f">note</span>(<span class="k-s">"&lt;[e5 ~ c5 a4] [d5 ~ c5 ~]&gt;"</span>).<span class="k-m">bars</span>(<span class="k-v">"5-8"</span>).<span class="k-m">from</span>(<span class="k-v">0.6</span>)<span class="caret"></span></code></pre>
+            <div class="code-int"><span data-i18n="code.intensity">Intensity</span><div class="int-track"><div class="int-fill"></div></div></div>
           </div>
         </div>
       </section>
@@ -127,14 +162,6 @@
             <p data-i18n="feat.lead">From the first idea to a master ready for Spotify: instruments, drums, audio, effects, mixing and mastering — each step a gesture, not a manual.</p>
           </div>
           <div class="features">
-            <article class="feature wide reveal">
-              <figure><img src="img/song-code-card.png" alt="Song code: a song written as a few lines, and its tracks" loading="lazy" /></figure>
-              <div>
-                <span class="pill new" data-i18n="feat.new">New</span>
-                <h3 data-i18n="feat.code">Write the song, play it live</h3>
-                <p data-i18n-html="feat.codep">One part per line: <code>kick = drums("bd*4")</code>, <code>keys = chord("&lt;Am7 F C G&gt;")</code>. Each line becomes a track; while the song plays, every change lands on the next bar, and an intensity slider brings the layers in and out. Your AI can write it too.</p>
-              </div>
-            </article>
             <article class="feature wide reveal">
               <figure><img src="img/pilot.png" alt="The Mix Pilot" loading="lazy" /></figure>
               <div>
