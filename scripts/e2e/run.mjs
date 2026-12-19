@@ -3619,13 +3619,15 @@ tests.takes = async () => {
       const r = regions.find((x) => x.comp);
       const take = (n) => r.takes.find((t) => t.name === n);
       const name = (id) => r.takes.find((t) => t.id === id).name;
-      return { id: r.id, segs: r.comp.segments.map((s) => `${s.from_beat}-${+s.to_beat.toFixed(2)}:${name(s.take_id)}`).join(' '), compSample: r.audio.sampleId, t1: take('Take 1').audio, t2: take('Take 2').audio, regions: regions.length };
+      const past = window.openband.useStore.getState().past;
+      return { id: r.id, segs: r.comp.segments.map((s) => `${s.from_beat}-${+s.to_beat.toFixed(2)}:${name(s.take_id)}`).join(' '), compSample: r.audio.sampleId, t1: take('Take 1').audio, t2: take('Take 2').audio, regions: regions.length, steps: past.length, last: past.at(-1)?.label };
     }, vox);
     // The comp is rebuilt after a gesture (encode, store): wait for it rather than a fixed time (slower runners).
     const compChanged = async (from, ms = 8000) => {
       for (const t0 = Date.now(); Date.now() - t0 < ms; await wait(200)) {
         const c = await compOf(inputs.vox);
-        if (c.compSample !== from.compSample) return c;
+        // Rebuilt: a new 'Comp' step (the audio may come out the same: the fake microphone's signal repeats).
+        if (c.compSample !== from.compSample || (c.steps > from.steps && c.last === 'Comp')) return c;
       }
       return compOf(inputs.vox);
     };
@@ -3641,7 +3643,7 @@ tests.takes = async () => {
     const shifted = await compChanged(before);
     const stays = await p.evaluate(() => !!document.querySelector('.lane-tool-select.on'));
     check(toolOver && stays, 'the comp tool is chosen over the lanes and shown; the arrow chosen by hand stays (#46)');
-    check(Math.abs(shifted.t2.offset - (before.t2.offset - 0.5)) < 1e-6 && shifted.t1.offset === before.t1.offset && shifted.compSample !== before.compSample, `with the arrow, dragging a take moves it alone and the comp follows (#46: offset ${before.t2.offset} → ${shifted.t2.offset} s)`);
+    check(Math.abs(shifted.t2.offset - (before.t2.offset - 0.5)) < 1e-6 && shifted.t1.offset === before.t1.offset && shifted.steps > before.steps && shifted.last === 'Comp', `with the arrow, dragging a take moves it alone and the comp follows (#46: offset ${before.t2.offset} → ${shifted.t2.offset} s, then "${shifted.last}")`);
     // #45: the comp on the track is one clip per stretch, each with its take's own clip gain; each lane has one too.
     const pieces = await p.$$(`[data-track-id="${inputs.vox}"] .comp-piece`);
     const laneGains = (await p.$$('.lane-take .clip-gain')).length;
