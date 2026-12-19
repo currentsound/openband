@@ -371,6 +371,7 @@ async function compAudioTakes(r: Region, segments: CompSegment[], name?: unknown
   const segs = checkSegments(segments, sourcesOf, r.length);
   const sources: Record<string, PcmSource> = {};
   let sr = 0;
+  await ensureSamples(sourcesOf.flatMap((t) => (t.audio ? [t.audio.sampleId] : []))); // #51: a take that isn't playing may not be loaded yet
   for (const id of new Set(segs.map((g) => g.take_id))) {
     const take = sourcesOf.find((t) => t.id === id)!;
     if (!take.audio) throw new Error(`Take "${take.name}" has no audio`);
