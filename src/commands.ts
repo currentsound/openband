@@ -48,7 +48,7 @@ import type { Severity } from './types';
 import { addAudioRegion, guessDrumPads, instrumentFromSoundFont, openSoundFont, rootFor, spreadZones } from './importers';
 import { emptyProject, enterAiCommand, exitAiCommand, isAiCommand, getRegion, getTrack, makeTrack, projectEnd, useStore } from './store';
 import { engine } from './audio/engine';
-import { checkSegments, compAudioPcm, compNotes, nextTakeName, withTakes, type CompSegment, type PcmSource } from './takes';
+import { checkSegments, compAudioPcm, compNotes, nextTakeName, shiftedOffset, withTakes, type CompSegment, type PcmSource } from './takes';
 import { needsProcessing } from './audio/processed';
 import { startABTest } from './abtest';
 import { readMeter, resetMeters } from './audio/meters';
@@ -363,6 +363,40 @@ async function beforeAfter(s: { proposal?: number; a?: string; b?: string }) {
  * plays where; their audio is joined with 10 ms equal-power crossfades into the region's "Comp" take (made
  * once, then rebuilt in place on every change, keeping its clip gain), made active. The takes are untouched.
  */
+/**
+ * Issues #45, #46: a take as a clip of its own: its clip gain and where it sits (shifted on the timeline),
+ * as Cubase's events on the lanes. The comp is made from its takes, so it is rebuilt when one it plays changes.
+ */
+async function setTakeClip(region_id: unknown, take_id: unknown, o: { gain_db?: unknown; gain?: unknown; shift_beats?: unknown; offset_seconds?: unknown }) {
+  const p = st().project;
+  const r = requireRegion(p, String(region_id));
+  if (!r.audio || !r.takes?.length) throw new Error('This is not an audio region with takes');
+  const { takes, activeTakeId } = withTakes(r, Date.now(), () => uid('take'));
+  const take = takes.find((t) => t.id === take_id || t.name.toLowerCase() === String(take_id).toLowerCase());
+  if (!take?.audio) throw new Error(`Take "${take_id}" not found. Call list_takes.`);
+  if (take.id === r.comp?.takeId) throw new Error('The comp is made from its takes: change the gain or place of those');
+  const audio = { ...take.audio };
+  if (o.gain_db !== undefined && o.gain_db !== null) audio.gain = Number(o.gain_db) <= -48 ? 0 : Math.min(2, +(10 ** (Number(o.gain_db) / 20)).toFixed(4));
+  else if (o.gain !== undefined) audio.gain = Math.min(2, Math.max(0, Number(o.gain)));
+  if (o.offset_seconds !== undefined) audio.offset = +Number(o.offset_seconds).toFixed(6);
+  if (o.shift_beats !== undefined) audio.offset = shiftedOffset(audio.offset, Number(o.shift_beats), p.bpm);
+  if (!Number.isFinite(audio.gain) || !Number.isFinite(audio.offset)) throw new Error('Give gain_db (or gain), shift_beats or offset_seconds as numbers');
+  const next = takes.map((t) => (t.id === take.id ? { ...t, audio } : t));
+  const out = { region_id: r.id, take_id: take.id, name: take.name, gain_db: audio.gain > 0 ? +(20 * Math.log10(audio.gain)).toFixed(2) : null, offset_seconds: audio.offset };
+  const comped = r.comp && activeTakeId === r.comp.takeId && r.comp.segments.some((g) => g.take_id === take.id);
+  if (comped) {
+    // One undo step: the comp is rebuilt from the changed takes and both are committed together.
+    await compAudioTakes({ ...r, takes: next }, r.comp!.segments);
+    return { ...out, comp_rebuilt: true };
+  }
+  st().commit((d) => {
+    const x = d.regions.find((y) => y.id === r.id)!;
+    x.takes = next;
+    if (activeTakeId === take.id) x.audio = { ...audio };
+  }, { label: 'Take clip' });
+  return out;
+}
+
 async function compAudioTakes(r: Region, segments: CompSegment[], name?: unknown) {
   const p = st().project;
   const { takes } = withTakes(r, Date.now(), () => uid('take'));
@@ -1639,7 +1673,11 @@ export const commands: Record<string, (args: P) => unknown> = {
     return {
       region_id: r.id,
       active_take_id: r.takes?.length ? activeTakeId : null,
-      takes: (r.takes?.length ? takes : []).map((t) => ({ id: t.id, name: t.name, author: t.author, notes: t.notes.length, audio: !!t.audio, active: t.id === activeTakeId, created_at: t.createdAt })),
+      takes: (r.takes?.length ? takes : []).map((t) => ({
+        id: t.id, name: t.name, author: t.author, notes: t.notes.length, audio: !!t.audio, active: t.id === activeTakeId, created_at: t.createdAt,
+        ...(t.audio ? { gain_db: t.audio.gain > 0 ? +(20 * Math.log10(t.audio.gain)).toFixed(2) : null, offset_seconds: t.audio.offset, is_comp: t.id === r.comp?.takeId } : {}),
+      })),
+      ...(r.comp ? { comp: { take_id: r.comp.takeId, segments: r.comp.segments.map((g) => ({ ...g })) } } : {}),
     };
   },
 
@@ -1696,6 +1734,8 @@ export const commands: Record<string, (args: P) => unknown> = {
     });
     return { region_id: r.id, take_id: comp.id, name: comp.name, notes: notes.length, segments: segs.map((s) => ({ ...s, take: takes.find((t) => t.id === s.take_id)!.name })) };
   },
+
+  set_take_clip: ({ region_id, take_id, gain_db, gain, shift_beats, offset_seconds }) => setTakeClip(region_id, take_id, { gain_db, gain, shift_beats, offset_seconds }),
 
   // ---- drummer (F24)
   add_drummer: ({ track_id, section_id, from_bar, to_bar, style, complexity, loudness, swing, fills, seed }) => {

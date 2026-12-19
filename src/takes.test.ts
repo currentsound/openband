@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note, Region, Take } from './types';
-import { checkSegments, compAudioPcm, compNotes, cutSegment, nextTakeName, paintSegment, pickSegment, shuffled, takesFromPasses, withTakes } from './takes';
+import { checkSegments, compAudioPcm, compCuts, compNotes, cutSegment, moveCut, nextTakeName, paintSegment, pickSegment, shiftedOffset, shuffled, takesFromPasses, withTakes } from './takes';
 
 let k = 0;
 const id = () => `id${++k}`;
@@ -101,5 +101,33 @@ describe('audio comping on lanes (issue #35)', () => {
     expect(out[0]).toBeCloseTo(0.25, 3);
     expect(out[400]).toBeCloseTo(0.65, 3);
     expect(out[700]).toBe(0);
+  });
+});
+
+describe('moving the comp and its takes (issues #46, #50)', () => {
+  const segs = [
+    { from_beat: 0, to_beat: 4, take_id: 'a' },
+    { from_beat: 4, to_beat: 6, take_id: 'b' },
+    { from_beat: 6, to_beat: 8, take_id: 'a' },
+  ];
+  it('lists the cuts between touching segments', () => {
+    expect(compCuts(segs)).toEqual([4, 6]);
+    expect(compCuts([{ from_beat: 0, to_beat: 2, take_id: 'a' }, { from_beat: 3, to_beat: 4, take_id: 'b' }])).toEqual([]);
+  });
+  it('a cut moves both segments it divides, and stays inside them', () => {
+    expect(moveCut(segs, 4, 5)).toEqual([
+      { from_beat: 0, to_beat: 5, take_id: 'a' },
+      { from_beat: 5, to_beat: 6, take_id: 'b' },
+      { from_beat: 6, to_beat: 8, take_id: 'a' },
+    ]);
+    const past = moveCut(segs, 4, 7);
+    expect(past[1].from_beat).toBeLessThan(6);
+    expect(past[0].to_beat).toBe(past[1].from_beat);
+    expect(moveCut(segs, 3, 5)).toEqual(segs);
+  });
+  it('a take moved later reads its file from earlier', () => {
+    expect(shiftedOffset(1, 2, 120)).toBe(0);
+    expect(shiftedOffset(0, 1, 120)).toBe(-0.5);
+    expect(shiftedOffset(0, -1, 60)).toBe(1);
   });
 });

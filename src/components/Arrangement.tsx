@@ -2,7 +2,9 @@ import { RegionFlags, RulerFlags } from './Flubs';
 import { ContributionBadge } from './Ensemble';
 import { useEnsemble } from '../ensemble/engines';
 import { armTrack, useLiveTakes, useRecSetup } from '../recording';
-import { LanesButton, TakeLanes } from './TakeLanes';
+import { CompPieces, LaneToolButtons, LanesButton, playsComp, splitClipAt, TakeLanes, useLaneSnap } from './TakeLanes';
+import { useAltKey } from '../hooks';
+import { GainHandle } from './ClipGain';
 import { runCommand } from '../commands';
 import { snapFor, toggleSnap, useSnap } from '../ui/regionEdit';
 import { followsTempo, outOfSync, trimRegionStart } from '../audio/clipEdit';
@@ -98,6 +100,7 @@ export function Arrangement() {
           <Playhead scrollRef={scrollRef} top={RULER_H + (energy ? ENERGY_H : 0)} />
         </div>
       </div>
+      <LaneToolButtons />
       <div className="zoom-ctl">
         <SnapButton />
         <span>−</span>
@@ -452,6 +455,11 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
   const diffState = useVersions((v) => (v.compare ? (v.compare.diff.regions.added.some((x) => x.id === region.id) ? 'added' : v.compare.diff.regions.changed.some((x) => x.id === region.id) ? 'changed' : 'same') : null));
   const annotations = useStore((s) => s.project.annotations);
   const notes = (annotations ?? []).filter((a) => !a.resolved && (a.target.type === 'region' || a.target.type === 'notes') && a.target.id === region.id);
+  // #49: Alt over an audio clip shows the scissors and where they cut (snapped); Alt-click splits there.
+  const alt = useAltKey();
+  const cutSnap = useLaneSnap();
+  const [hoverX, setHoverX] = useState<number | null>(null);
+  const comped = !!region.audio && playsComp(region);
 
   const startDrag = (e: React.PointerEvent, mode: 'move' | 'resize' | 'trim') => {
     e.stopPropagation();
@@ -497,17 +505,22 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
         { history: false },
       );
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      if (!started && e.altKey && mode === 'move' && region.audio) void splitClipAt(region, region.start + Math.round((ev.clientX - box.left) / zoom / cutSnap) * cutSnap);
     };
+    const box = (e.currentTarget as HTMLElement).closest('.region')!.getBoundingClientRect();
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  const slice = alt && region.audio && hoverX !== null ? Math.round(hoverX / zoom / cutSnap) * cutSnap : null;
 
   return (
     <div
-      className={`region ${selected ? 'selected' : ''} ${track.kind} ${diffState ? `diff-${diffState}` : ''}`}
+      className={`region ${selected ? 'selected' : ''} ${track.kind} ${diffState ? `diff-${diffState}` : ''} ${region.audio && alt ? 'slicing' : ''} ${comped ? 'comped' : ''}`}
+      onPointerMove={region.audio ? (e) => setHoverX(e.clientX - e.currentTarget.getBoundingClientRect().left) : undefined}
+      onPointerLeave={region.audio ? () => setHoverX(null) : undefined}
       style={{ left: region.start * zoom, width: Math.max(6, region.length * zoom - 1) }}
       onPointerDown={(e) => startDrag(e, 'move')}
       onDoubleClick={(e) => {
@@ -526,8 +539,10 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
         <TakesBadge region={region} />
         <ContributionBadge region={region} />
       </div>
-      {region.audio && <ClipGainHandle region={region} />}
+      {region.audio && !comped && <ClipGainHandle region={region} />}
       {region.audio ? <AudioPreview region={region} /> : <RegionPreview region={region} drums={track.kind === 'drums'} />}
+      {comped && <CompPieces region={region} />}
+      {slice !== null && !comped && <div className="slice-line" style={{ left: slice * zoom }} />}
       <RegionFlags region={region} zoom={zoom} />
       <div className="region-trim" onPointerDown={(e) => startDrag(e, 'trim')} />
       <div className="region-resize" onPointerDown={(e) => startDrag(e, 'resize')} />
@@ -535,58 +550,13 @@ function RegionView({ region, track }: { region: Region; track: Track }) {
   );
 }
 
-const GAIN_MIN_DB = -48;
-const GAIN_MAX_DB = 20 * Math.log10(2);
-const gainDb = (g: number) => (g > 0 ? Math.max(GAIN_MIN_DB, 20 * Math.log10(g)) : GAIN_MIN_DB);
-const fmtDb = (db: number) => (db <= GAIN_MIN_DB + 1e-9 ? '−∞ dB' : `${db > 0.05 ? '+' : db < -0.05 ? '−' : ''}${Math.abs(db).toFixed(1)} dB`);
-
-/**
- * Issue #44, clip gain as in Cubase: the handle at the top of an audio clip, dragged up to raise the clip's
- * level, down to lower it (0.25 dB per pixel; Shift for fine steps); double-click for 0 dB. The waveform
- * follows. Up to +6 dB, down to silence.
- */
+/** Issue #44: the clip gain of an audio clip (one take, or a whole clip). */
 function ClipGainHandle({ region }: { region: Region }) {
-  const t = useT();
-  const gain = region.audio!.gain;
-  const [drag, setDrag] = useState(false);
-  const db = gainDb(gain);
-  const set = (g: number, history = false) => useStore.getState().commit((d) => {
+  const set = (g: number) => useStore.getState().commit((d) => {
     const r = d.regions.find((x) => x.id === region.id);
     if (r?.audio) r.audio.gain = g;
-  }, { history });
-  const onDown = (e: React.PointerEvent) => {
-    e.stopPropagation();
-    e.preventDefault();
-    useStore.getState().selectRegion(region);
-    useStore.getState().checkpoint();
-    const y0 = e.clientY;
-    const db0 = db;
-    setDrag(true);
-    const move = (ev: PointerEvent) => {
-      const next = Math.min(GAIN_MAX_DB, Math.max(GAIN_MIN_DB, db0 + (y0 - ev.clientY) * (ev.shiftKey ? 0.05 : 0.25)));
-      set(next <= GAIN_MIN_DB + 1e-9 ? 0 : Math.min(2, +(10 ** (next / 20)).toFixed(4)));
-    };
-    const up = () => {
-      setDrag(false);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-  const changed = Math.abs(db) > 0.05;
-  return (
-    <div
-      className={`clip-gain ${drag ? 'dragging' : ''} ${changed ? 'changed' : ''}`}
-      onPointerDown={onDown}
-      onDoubleClick={(e) => (e.stopPropagation(), useStore.getState().checkpoint(), set(1))}
-      title={t('arr.clipGain', { db: fmtDb(db) })}
-      aria-label={t('arr.clipGain', { db: fmtDb(db) })}
-    >
-      <span className="clip-gain-knob" />
-      {(drag || changed) && <span className="clip-gain-label">{fmtDb(db)}</span>}
-    </div>
-  );
+  }, { history: false });
+  return <GainHandle gain={region.audio!.gain} onStart={() => (useStore.getState().selectRegion(region), useStore.getState().checkpoint())} onChange={set} />;
 }
 
 /** Issue #42: the take being recorded on this track, growing with its waveform as the audio comes in. */

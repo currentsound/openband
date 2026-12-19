@@ -657,6 +657,14 @@ tool('comp_takes', 'Build a "Comp" take from stretches of several takes: segment
   name: z.string().optional(),
 });
 
+tool('set_take_clip', 'An audio take as a clip of its own, as on Cubase\'s lanes: its clip gain (gain_db, -48 = silence, up to +6) and where it sits (shift_beats moves it later, negative earlier; or offset_seconds, where in its file the region starts). Works on any take, playing or not; when the comp plays that take, the comp is rebuilt (comp_rebuilt). The comp take itself has no clip of its own: change the takes it is made of. list_takes gives each take\'s gain_db and offset_seconds and the comp\'s segments.', {
+  region_id: z.string(),
+  take_id: z.string(),
+  gain_db: z.number().min(-48).max(6.03).optional(),
+  shift_beats: z.number().optional(),
+  offset_seconds: z.number().optional(),
+});
+
 tool('start_ab_test', 'Open a blind A/B listening test of 2–4 takes of a region (default: its last 4): the user hears them as A/B/C/D in random order while the region loops, ranks them, and only then sees the names. Returns test_id. The result arrives as an "ab_result" event with the take ids ranked best first (empty if cancelled): wait_for_event({kinds:["ab_result"]}).', {
   region_id: z.string(),
   take_ids: z.array(z.string()).min(2).max(4).optional(),
@@ -1088,7 +1096,7 @@ export const TOOLSETS = {
   structure: { description: 'Sections (add, move, duplicate with ripple), automatic sections, the energy curve and transitions', tools: ['add_section', 'update_section', 'delete_section', 'move_section', 'duplicate_section', 'auto_sections', 'set_energy_curve', 'get_energy', 'add_transition'] },
   mix: { description: 'Effects per track, master chain, the mix pilot\'s knob, automation, meters and listening (analyze_mix, spectrogram), reference tracks', tools: ['set_track_effects', 'set_master_chain', 'set_pilot_amount', 'fix_pilot', 'set_track_role', 'set_automation', 'clear_automation', 'list_automatable', 'get_meters', 'set_monitoring', 'level_match', 'analyze_mix', 'render_spectrogram', 'import_reference', 'compare_to_reference', 'clear_reference'] },
   analysis: { description: 'Harmony and key analysis, the song linter and its fixes', tools: ['analyze_harmony', 'detect_key', 'lint_project', 'apply_fix', 'ignore_issue'] },
-  recording: { description: 'Recording audio and MIDI, punch-in, takes and comping, blind A/B tests, flub marks', tools: ['record_audio', 'arm_track', 'set_track_midi_input', 'map_midi_channels', 'set_punch', 'audio_to_midi', 'add_take', 'list_takes', 'set_active_take', 'delete_take', 'comp_takes', 'start_ab_test', 'add_flub', 'list_flubs', 'resolve_flub', 'delete_flub', 'replace_with_best_take', 'set_voice_control', 'start_session', 'stop_session', 'get_session'] },
+  recording: { description: 'Recording audio and MIDI, punch-in, takes and comping, blind A/B tests, flub marks', tools: ['record_audio', 'arm_track', 'set_track_midi_input', 'map_midi_channels', 'set_punch', 'audio_to_midi', 'add_take', 'list_takes', 'set_active_take', 'delete_take', 'comp_takes', 'set_take_clip', 'start_ab_test', 'add_flub', 'list_flubs', 'resolve_flub', 'delete_flub', 'replace_with_best_take', 'set_voice_control', 'start_session', 'stop_session', 'get_session'] },
   cassette: { description: 'Cassettes: tapes to give to people, encrypted, with their own player', tools: ['create_cassette', 'list_cassettes', 'new_edition', 'deliver_cassette', 'retire_cassette', 'list_returns', 'apply_overdub', 'prepare_parts', 'export_parts_pack', 'export_jcard', 'export_tape', 'import_return'] },
   devices: { description: 'Sensors and home-made instruments: connect, map, record their movement', tools: ['list_devices', 'connect_device', 'map_control', 'unmap_control', 'device_set'] },
   review: { description: 'Musical pull requests: fork, propose, review, merge', tools: ['fork_project', 'create_proposal', 'list_proposals', 'get_proposal', 'comment_proposal', 'review_proposal', 'merge_proposal', 'close_proposal', 'check_proposal', 'export_proposal', 'import_proposal'] },

@@ -159,3 +159,18 @@ export function pickSegment(segments: CompSegment[], beat: number, takeId: strin
 export function cutSegment(segments: CompSegment[], beat: number): CompSegment[] {
   return segments.flatMap((s) => (beat > s.from_beat + 1e-6 && beat < s.to_beat - 1e-6 ? [{ ...s, to_beat: beat }, { ...s, from_beat: beat }] : [{ ...s }]));
 }
+
+/** The comp's cuts that can be moved: the beats where one segment ends and the next one starts (issue #50). */
+export const compCuts = (segments: CompSegment[]): number[] =>
+  segments.flatMap((s, k) => (k > 0 && Math.abs(segments[k - 1].to_beat - s.from_beat) < 1e-6 ? [s.from_beat] : []));
+
+/** The cut at `at` moved to `to` (issue #50), on every lane at once: kept `min` beats inside its two segments. */
+export function moveCut(segments: CompSegment[], at: number, to: number, min = 1 / 64): CompSegment[] {
+  const i = segments.findIndex((s, k) => k > 0 && Math.abs(s.from_beat - at) < 1e-6 && Math.abs(segments[k - 1].to_beat - at) < 1e-6);
+  if (i < 0) return segments.map((s) => ({ ...s }));
+  const x = Math.min(segments[i].to_beat - min, Math.max(segments[i - 1].from_beat + min, to));
+  return segments.map((s, k) => (k === i - 1 ? { ...s, to_beat: x } : k === i ? { ...s, from_beat: x } : { ...s }));
+}
+
+/** A take's audio shifted by `beats` on the timeline (issue #46): later for beats > 0. Its start may come before the file's. */
+export const shiftedOffset = (offset: number, beats: number, bpm: number) => +(offset - (beats * 60) / bpm).toFixed(6);

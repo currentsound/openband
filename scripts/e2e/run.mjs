@@ -3614,6 +3614,97 @@ tests.takes = async () => {
     }, inputs.vox);
     check(lanes.length >= 3, `a clip recorded three times shows its take lanes (#35: ${takes} takes, ${lanes.length} lanes)`);
     check(made?.active === 'Comp' && /2-4:Take 1/.test(made.segs) && /4-(8|7\.9\d*):Take 2/.test(made.segs), `dragging on one take and clicking another builds the comp that plays (#35: ${made?.segs})`);
+    const compOf = (vox) => p.evaluate((vox) => {
+      const regions = window.openband.useStore.getState().project.regions.filter((x) => x.trackId === vox);
+      const r = regions.find((x) => x.comp);
+      const take = (n) => r.takes.find((t) => t.name === n);
+      const name = (id) => r.takes.find((t) => t.id === id).name;
+      return { id: r.id, segs: r.comp.segments.map((s) => `${s.from_beat}-${+s.to_beat.toFixed(2)}:${name(s.take_id)}`).join(' '), compSample: r.audio.sampleId, t1: take('Take 1').audio, t2: take('Take 2').audio, regions: regions.length };
+    }, vox);
+    // #46: over the lanes the comp tool is chosen and shown; the arrow, chosen by hand, stays and moves a take.
+    const toolOver = await p.evaluate(() => !!document.querySelector('.lane-tool-comp.on'));
+    await p.click('.lane-tool-select');
+    const before = await compOf(inputs.vox);
+    const tb2 = await (await p.$$('.lane-take'))[1].boundingBox();
+    await p.mouse.move(tb2.x + 40 * 5, tb2.y + 30);
+    await p.mouse.down();
+    await p.mouse.move(tb2.x + 40 * 6, tb2.y + 30, { steps: 5 });
+    await p.mouse.up();
+    await wait(1200);
+    const shifted = await compOf(inputs.vox);
+    const stays = await p.evaluate(() => !!document.querySelector('.lane-tool-select.on'));
+    check(toolOver && stays, 'the comp tool is chosen over the lanes and shown; the arrow chosen by hand stays (#46)');
+    check(Math.abs(shifted.t2.offset - (before.t2.offset - 0.5)) < 1e-6 && shifted.t1.offset === before.t1.offset && shifted.compSample !== before.compSample, `with the arrow, dragging a take moves it alone and the comp follows (#46: offset ${before.t2.offset} → ${shifted.t2.offset} s)`);
+    // #45: the comp on the track is one clip per stretch, each with its take's own clip gain; each lane has one too.
+    const pieces = await p.$$(`[data-track-id="${inputs.vox}"] .comp-piece`);
+    const laneGains = (await p.$$('.lane-take .clip-gain')).length;
+    const segList = (x) => x.segs.match(/[\d.]+-[\d.]+:Take \d+/g);
+    const p1 = (await Promise.all(pieces.map(async (h) => [h, await h.evaluate((e) => e.dataset.take)]))).find(([, n]) => n === 'Take 1')[0];
+    const g1 = await (await p1.$('.clip-gain')).boundingBox();
+    await p.mouse.move(g1.x + g1.width / 2, g1.y + g1.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(g1.x + g1.width / 2, g1.y + g1.height / 2 + 24, { steps: 4 });
+    await p.mouse.up();
+    await wait(1200);
+    const gained = await compOf(inputs.vox);
+    const db = (g) => 20 * Math.log10(g);
+    check(pieces.length === segList(shifted).length && laneGains >= 3, `the comp shows one clip per stretch on its track (#45: ${pieces.length} clips, ${laneGains} lane gains)`);
+    check(Math.abs(db(gained.t1.gain) - db(shifted.t1.gain) + 6) < 0.6 && gained.t2.gain === shifted.t2.gain && gained.compSample !== shifted.compSample, `a stretch's gain is its take's, not the whole comp's (#45: Take 1 ${db(gained.t1.gain).toFixed(1)} dB, Take 2 ${db(gained.t2.gain).toFixed(1)} dB)`);
+    const viaAi = await p.evaluate(async (id) => {
+      const { commands } = window.openband;
+      const r = await commands.set_take_clip({ region_id: id, take_id: 'Take 2', gain_db: -3 });
+      const l = commands.list_takes({ region_id: id });
+      return { rebuilt: r.comp_rebuilt, db: l.takes.find((t) => t.name === 'Take 2').gain_db, segs: l.comp?.segments.length };
+    }, gained.id);
+    check(viaAi.rebuilt && viaAi.db === -3 && viaAi.segs >= 2, `set_take_clip gives a take its gain for the AI too, and list_takes reports it (#45: ${viaAi.db} dB)`);
+    // #50: with the comp tool, a cut is dragged to a new place on every lane at once.
+    await p.click('.lane-tool-comp');
+    const cutAt = Number(segList(gained)[2].split('-')[0]);
+    const t1 = await (await p.$$('.lane-take'))[0].boundingBox();
+    await p.mouse.move(t1.x + 40 * cutAt + 1, t1.y + 30);
+    await wait(100);
+    const resize = await p.evaluate(() => !!document.querySelector('.lane-take.at-cut'));
+    await p.mouse.down();
+    await p.mouse.move(t1.x + 40 * (cutAt + 1) + 1, t1.y + 30, { steps: 5 });
+    await p.mouse.up();
+    await wait(1200);
+    const moved = await compOf(inputs.vox);
+    check(resize && moved.segs.includes(`-${cutAt + 1}:`) && moved.segs.includes(` ${cutAt + 1}-`), `a cut is dragged to a new place on all the lanes (#50: ${gained.segs} → ${moved.segs})`);
+    // #49: Alt shows the scissors and where they cut: every lane with the comp tool, one with the arrow; Alt-click on the track splits the clip.
+    await p.mouse.move(t1.x + 40 * 1.3, t1.y + 30);
+    await p.keyboard.down('Alt');
+    await p.mouse.move(t1.x + 40 * 1.4, t1.y + 30);
+    await wait(150);
+    const sliceComp = await p.evaluate(() => ({ lines: document.querySelectorAll('.lanes-body .slice-line').length, scissors: getComputedStyle(document.querySelector('.lane-take')).cursor.includes('svg') }));
+    await p.keyboard.up('Alt');
+    await p.click('.lane-tool-select');
+    await p.mouse.move(t1.x + 40 * 1.3, t1.y + 30);
+    await p.keyboard.down('Alt');
+    await p.mouse.move(t1.x + 40 * 1.4, t1.y + 30);
+    await wait(150);
+    const sliceOne = await p.evaluate(() => document.querySelectorAll('.lanes-body .slice-line').length);
+    const piece = await (await p.$$(`[data-track-id="${inputs.vox}"] .comp-piece`))[0].boundingBox();
+    await p.mouse.move(piece.x + 40 * 0.5 + 3, piece.y + piece.height - 6);
+    await p.mouse.click(piece.x + 40 * 0.5 + 3, piece.y + piece.height - 6);
+    await p.keyboard.up('Alt');
+    await wait(800);
+    const regionsNow = await p.evaluate((vox) => window.openband.useStore.getState().project.regions.filter((x) => x.trackId === vox).length, inputs.vox);
+    check(sliceComp.lines >= 3 && sliceComp.scissors && sliceOne === 1, `Alt shows the scissors and the cut on every lane with the comp tool, one with the arrow (#49: ${sliceComp.lines}, ${sliceOne})`);
+    check(regionsNow === moved.regions + 1, `Alt-click on a clip of the track splits it there (#49: ${moved.regions} → ${regionsNow} clips)`);
+    await p.evaluate(() => window.openband.useStore.getState().undo());
+    // #51: after a reload, every take's audio is there again.
+    await wait(2500);
+    await p.reload({ waitUntil: 'networkidle0' });
+    await p.evaluate(() => document.querySelector('.welcome-more .btn.primary')?.click());
+    await wait(1500);
+    const reloaded = await p.evaluate(async () => {
+      const { useStore } = window.openband;
+      const vox = useStore.getState().project.tracks.find((t) => t.name === 'Vox')?.id;
+      useStore.getState().set({ takeLanes: { [vox]: true } });
+      await new Promise((r) => setTimeout(r, 1500));
+      return { lanes: document.querySelectorAll('.lane-take').length, waves: document.querySelectorAll('.lane-take canvas.waveform').length, missing: document.querySelectorAll('.lane-take .wave-missing').length };
+    });
+    check(reloaded.lanes >= 3 && reloaded.waves === reloaded.lanes && reloaded.missing === 0, `after a reload the lanes show every take with its audio (#51: ${reloaded.lanes} lanes, ${reloaded.missing} missing)`);
   } finally {
     await b.close();
     srv.kill();

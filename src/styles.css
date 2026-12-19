@@ -6873,3 +6873,161 @@ div.ca-steps {
   pointer-events: none;
   color: var(--accent, #9b8cff);
 }
+
+/* Issues #45, #46, #49, #50: tools on the lanes, a take's own gain and place, the scissors, moving the cuts. */
+.lane-tools {
+  position: absolute;
+  top: 8px;
+  right: 18px;
+  z-index: 40;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--glass, rgba(26, 28, 35, 0.85));
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px var(--line-2), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.lane-tools .icon-btn {
+  border-radius: 99px;
+}
+.lane-tools .icon-btn.on {
+  color: #fff;
+  background: var(--accent, #7c6cff);
+}
+.lanes-body.tool-select .lane-take {
+  cursor: grab;
+}
+.lanes-body.tool-select .lane-take.shifting {
+  cursor: grabbing;
+}
+.lanes-body.tool-comp .lane-take {
+  cursor: pointer;
+}
+.lanes-body.tool-comp .lane-take.at-cut {
+  cursor: col-resize;
+}
+.lanes-body.slicing .lane-take,
+.region.slicing,
+.comp-pieces.slicing .comp-piece {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='1.6'%3E%3Crect x='1' y='1' width='7' height='7' fill='black'/%3E%3Cpath d='M12 4v16' stroke='black' stroke-width='3.2'/%3E%3Cpath d='M12 4v16'/%3E%3Ccircle cx='8' cy='19' r='2.6' fill='black'/%3E%3Ccircle cx='16' cy='19' r='2.6' fill='black'/%3E%3Cpath d='M9.6 17L15 9M14.4 17L9 9'/%3E%3C/svg%3E") 12 4, crosshair;
+}
+.lane-content {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lane-take .clip-gain-knob {
+  opacity: 0;
+}
+.lane-take:hover .clip-gain-knob,
+.comp-piece:hover .clip-gain-knob {
+  opacity: 1;
+}
+.lane-shift {
+  position: absolute;
+  right: 6px;
+  top: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.lane-take.shifting .lane-content {
+  outline: 1px dashed #fff;
+  outline-offset: -1px;
+}
+.lane-cut.moving {
+  border-left: 2px solid #fff;
+}
+.slice-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px solid #ffd84d;
+  box-shadow: 0 0 4px rgba(255, 216, 77, 0.8);
+  pointer-events: none;
+  z-index: 4;
+}
+.lane-menu {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.lane-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+}
+.lane-menu button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.lane-menu button.on {
+  color: #fff;
+  background: color-mix(in srgb, var(--accent, #7c6cff) 70%, transparent);
+}
+/* The comp on the track: one clip per stretch, each from its take. */
+.comp-pieces {
+  position: absolute;
+  top: 19px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.comp-piece {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  cursor: grab;
+  border-left: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.25);
+}
+.comp-piece:first-child {
+  border-left: 0;
+  box-shadow: none;
+}
+.comp-piece:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.comp-piece.shifting {
+  cursor: grabbing;
+  background: rgba(255, 255, 255, 0.12);
+  outline: 1px dashed #fff;
+  outline-offset: -1px;
+}
+.comp-piece-name {
+  position: absolute;
+  left: 4px;
+  bottom: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: calc(100% - 6px);
+  pointer-events: none;
+}
+.comp-piece .piece-gain {
+  top: 0;
+  height: 16px;
+}

@@ -42,6 +42,14 @@ export const Cycle = (p: I) => (
 export const ReturnToStart = (p: I) => (
   <svg {...base(p)}><path d="M4 4v6h6" /><path d="M4.5 10A8 8 0 1 1 6 16.5" /></svg>
 );
+/** Issue #46: the arrow (select) tool. */
+export const ArrowTool = (p: I) => (
+  <svg {...base(p)}><path d="M5 3l14 8-6 1.5L10 19z" /><path d="M13 12.5l4.5 6.5" /></svg>
+);
+/** Issue #46: the comp tool (a pointer over three lanes). */
+export const CompTool = (p: I) => (
+  <svg {...base(p)}><path d="M3 6h9M3 12h6M3 18h9" /><path d="M13 6l7 4-3 .8-1.6 3.6z" /></svg>
+);
 export const Metronome = (p: I) => (
   <svg {...base(p)}><path d="M9 3h6l4 18H5z" /><path d="M12 17l5-9" /></svg>
 );

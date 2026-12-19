@@ -44,3 +44,21 @@ export function revealIn(el: HTMLElement | null, container: HTMLElement | null |
   if (axis === 'x') container.scrollLeft += d;
   else container.scrollTop += d;
 }
+
+/** Whether the Alt (Option) key is held down now (issue #49: the scissors show while it is). */
+export function useAltKey() {
+  const [alt, setAlt] = useState(false);
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => setAlt(e.altKey);
+    const off = () => setAlt(false);
+    window.addEventListener('keydown', on);
+    window.addEventListener('keyup', on);
+    window.addEventListener('blur', off);
+    return () => {
+      window.removeEventListener('keydown', on);
+      window.removeEventListener('keyup', on);
+      window.removeEventListener('blur', off);
+    };
+  }, []);
+  return alt;
+}
