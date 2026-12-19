@@ -130,6 +130,48 @@ function draw(ctx, t, s) {
       ctx.lineTo(cut - 60, 520); ctx.bezierCurveTo(cut, 520, cut, 470, cut + 40, 560); ctx.bezierCurveTo(cut + 90, 700, cut + 110, base, Math.min(x1, cut + 170), base); ctx.stroke();
       ctx.fillStyle = '#eef0f6'; ctx.font = '700 46px Inter, sans-serif'; ctx.fillText('Filtro', (x0 + x1) / 2, 410);
     },
+    takes() {
+      // Three take lanes; the chosen part of each lights up and fills the comp above, while a new take grows in red.
+      const x0 = 110, x1 = W - 110, w = x1 - x0;
+      const cols = ['#ff7a59', '#b14cff', '#3cc8ff'];
+      const cuts = [0, 0.34, 0.7, 1];
+      const pick = [1, 0, 2];
+      const k = (t % 9) / 7;
+      const wave = (x, y, h, seed, c, a) => {
+        ctx.fillStyle = c; ctx.globalAlpha = a;
+        for (let i = 0; i < w; i += 10) {
+          const v = (0.25 + 0.75 * Math.abs(Math.sin(i * 0.031 + seed) * Math.sin(i * 0.0077 + seed * 2))) * h;
+          ctx.fillRect(x + i, y - v, 5, v * 2);
+        }
+        ctx.globalAlpha = 1;
+      };
+      ctx.fillStyle = '#eef0f6'; ctx.font = '700 40px Inter, sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('Comp', x0, 300);
+      ctx.fillStyle = '#1b1c26'; ctx.beginPath(); ctx.roundRect(x0, 320, w, 120, 18); ctx.fill();
+      cols.forEach((c, i) => {
+        const y = 520 + i * 150;
+        ctx.fillStyle = '#1b1c26'; ctx.beginPath(); ctx.roundRect(x0, y - 60, w, 120, 18); ctx.fill();
+        ctx.save(); ctx.beginPath(); ctx.rect(x0, y - 60, w, 120); ctx.clip();
+        wave(x0, y, 44, i * 1.7, c, 0.35);
+        ctx.restore();
+        ctx.fillStyle = '#eef0f6'; ctx.font = '600 32px Inter, sans-serif'; ctx.fillText(`Take ${i + 1}`, x0 + 16, y - 26);
+      });
+      for (let s2 = 0; s2 < 3; s2++) {
+        const shown = ease((k - s2 * 0.3) / 0.25);
+        if (shown <= 0) continue;
+        const a = x0 + cuts[s2] * w, b = x0 + cuts[s2 + 1] * w, lane = pick[s2], y = 520 + lane * 150;
+        ctx.globalAlpha = shown;
+        ctx.strokeStyle = cols[lane]; ctx.lineWidth = 6; ctx.beginPath(); ctx.roundRect(a + 3, y - 57, b - a - 6, 114, 14); ctx.stroke();
+        ctx.save(); ctx.beginPath(); ctx.rect(a, y - 60, (b - a) * shown, 120); ctx.clip(); wave(x0, y, 44, lane * 1.7, cols[lane], 1); ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.rect(a, 320, (b - a) * shown, 120); ctx.clip(); wave(x0, 380, 46, lane * 1.7, cols[lane], 1); ctx.restore();
+        ctx.globalAlpha = 1;
+      }
+      cuts.slice(1, -1).forEach((c) => { ctx.strokeStyle = '#eef0f6'; ctx.setLineDash([10, 10]); ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x0 + c * w, 320); ctx.lineTo(x0 + c * w, 880); ctx.stroke(); ctx.setLineDash([]); });
+      const grow = Math.min(1, (t % 9) / 8);
+      ctx.fillStyle = '#ff4d5e'; ctx.beginPath(); ctx.roundRect(x0, 950, Math.max(40, w * grow), 110, 18); ctx.fill();
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, 950, w * grow, 110); ctx.clip(); wave(x0, 1005, 40, 4.2, '#ffd3d8', 1); ctx.restore();
+      ctx.fillStyle = Math.sin(t * 5) > 0 ? '#fff' : '#ffb3bb'; ctx.font = '800 36px Inter, sans-serif'; ctx.fillText('● REC', x0 + 16, 940);
+    },
     mixer() {
       // Three tracks flow into one bus (a group), and send to a reverb return whose waves spread out.
       const cols = ['#ff7a59', '#b14cff', '#3cc8ff'];
@@ -253,7 +295,7 @@ export async function renderVideo({ version, title, points, out, theme, chrome =
   const duration = intro + cards.length * each + outro;
   const scene = { W, H, title, version, cards, intro, each, outro, theme };
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  const root = { cassette: 196, box: 220, proposals: 246.94, tests: 261.63, clips: 293.66, devices: 174.61, mixer: 207.65 }[theme] ?? 220;
+  const root = { cassette: 196, box: 220, proposals: 246.94, tests: 261.63, clips: 293.66, devices: 174.61, mixer: 207.65, takes: 233.08 }[theme] ?? 220;
   const audio = `aevalsrc=0.05*sin(2*PI*${root}*t)*(1+0.3*sin(2*PI*0.5*t))+0.04*sin(2*PI*${root * 1.26}*t)+0.04*sin(2*PI*${root * 1.5}*t)+0.03*sin(2*PI*${root / 2}*t):s=48000:c=stereo`;
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-f', 'lavfi', '-i', audio, '-t', String(duration), '-af', `afade=t=in:d=1,afade=t=out:st=${duration - 1.5}:d=1.5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '20', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', '-shortest', out], { stdio: ['pipe', 'inherit', 'inherit'] });
   const browser = await puppeteer.launch({ executablePath: chrome, headless: true, args: ['--no-sandbox'] });
