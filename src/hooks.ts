@@ -16,11 +16,11 @@ export function useFrame(fn: () => void) {
   }, []);
 }
 
-/** Transport position in beats, refreshed every frame. */
+/** Transport position in beats as it is heard (#48: latency compensated), refreshed every frame. */
 export function usePosition() {
   const [pos, setPos] = useState(0);
   useFrame(() => {
-    const p = engine.position;
+    const p = engine.shownPosition;
     setPos((prev) => (Math.abs(prev - p) > 0.001 ? p : prev));
   });
   return pos;

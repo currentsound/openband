@@ -158,6 +158,23 @@ class AudioEngine {
     if (tr.state !== 'started') return this.position;
     return Math.max(0, tr.getTicksAtTime(Tone.immediate()) / tr.PPQ);
   }
+  /** Seconds between the AudioContext's clock and the speakers: the output latency, or the base one where a browser has no other. */
+  get outputLatency(): number {
+    if (!this.ready) return 0;
+    const raw = Tone.getContext().rawContext as AudioContext;
+    const l = Number(raw.outputLatency);
+    return Math.max(0, Number.isFinite(l) && l > 0 ? l : Number(raw.baseLatency) || 0);
+  }
+  /**
+   * Where the song is in what comes out of the speakers (issue #48): the playhead shows this one. `position`
+   * is a lookAhead (100 ms) early and the output latency on top: at 130 bpm the playhead ran a 16th ahead.
+   */
+  get shownPosition(): number {
+    if (!this.ready) return 0;
+    const tr = transport();
+    if (tr.state !== 'started') return this.position;
+    return Math.max(0, tr.getTicksAtTime(Tone.immediate() - this.outputLatency) / tr.PPQ);
+  }
   set position(beats: number) {
     if (this.ready) transport().ticks = Math.max(0, Math.round(beats * transport().PPQ));
   }

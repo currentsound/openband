@@ -366,7 +366,7 @@ function StepSequencer({ region, track }: { region: Region; track: Track }) {
   const ghost = useGhost((g) => (g.regionId === region.id ? g.suggestions[g.index] : null));
   const ghostAt = new Set((ghost?.notes ?? []).map((n) => `${n.pitch}:${Math.round(n.start / STEP)}`));
   useFrame(() => {
-    const rel = engine.position - region.start;
+    const rel = engine.shownPosition - region.start;
     const step = engine.playing && rel >= 0 && rel < region.length ? Math.floor(rel / STEP) : -1;
     setCurrent((c) => (c === step ? c : step));
   });
